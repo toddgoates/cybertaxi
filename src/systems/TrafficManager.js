@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { finishMaps } from './SurfaceMaps.js';
+import { AmbientTraffic } from './AmbientTraffic.js';
 
 const TRAFFIC_COLORS = [0xff5a6b, 0x44a6ff, 0x63ff83, 0xb86bff, 0xf3f7ff];
 
@@ -129,29 +130,20 @@ function createVehicleMesh(color, emissiveIntensity = 0.7, scale = 1) {
 }
 
 export class TrafficManager {
-  constructor(scene, config, flightPaths) {
+  constructor(scene, config, world) {
     this.scene = scene;
     this.config = config.traffic;
-    this.vehicles = [];
     this.collidableVehicles = [];
-
-    const collidablePaths = flightPaths.slice();
-    const ambientPaths = flightPaths.slice().reverse();
-
+    const { flightPaths } = world;
     for (let i = 0; i < this.config.obstacleCount; i += 1) {
-      const vehicle = this.spawnVehicle(collidablePaths[i % collidablePaths.length], true, i);
-      this.vehicles.push(vehicle);
-      this.collidableVehicles.push(vehicle);
+      this.collidableVehicles.push(this.spawnVehicle(flightPaths[i % flightPaths.length], i));
     }
-
-    for (let i = 0; i < this.config.ambientCount; i += 1) {
-      this.vehicles.push(this.spawnVehicle(ambientPaths[i % ambientPaths.length], false, i));
-    }
+    this.ambient = new AmbientTraffic(scene, config, world);
   }
 
-  spawnVehicle(pathData, collidable, seed) {
+  spawnVehicle(pathData, seed) {
     const color = TRAFFIC_COLORS[seed % TRAFFIC_COLORS.length];
-    const mesh = createVehicleMesh(color, collidable ? 0.95 : 0.35, collidable ? 1 : 0.75);
+    const mesh = createVehicleMesh(color, 0.95, 1);
     const path = offsetWaypoints(pathData.waypoints, getHeightOffset(pathData, seed));
     const startIndex = seed % path.length;
     const nextIndex = (startIndex + 1) % path.length;
@@ -166,20 +158,21 @@ export class TrafficManager {
 
     return {
       mesh,
-      collidable,
+      collidable: true,
       path,
       currentIndex: startIndex,
-      speed: collidable ? baseSpeed + (seed % 4) * 3 : baseSpeed - 4 + (seed % 3) * 3,
-      radius: collidable ? 3.8 : 3,
+      speed: baseSpeed + (seed % 4) * 3,
+      radius: 3.8,
       pathName: pathData.district,
       bobOffset: Math.random() * Math.PI * 2,
       baseY: mesh.position.y,
     };
   }
 
-  update(delta) {
+  update(delta, position) {
+    this.ambient.update(delta, position);
     const time = performance.now() * 0.002;
-    this.vehicles.forEach((vehicle) => {
+    this.collidableVehicles.forEach((vehicle) => {
       const targetIndex = (vehicle.currentIndex + 1) % vehicle.path.length;
       const target = vehicle.path[targetIndex];
       _trafficDirection.copy(target).sub(vehicle.mesh.position);
@@ -201,8 +194,16 @@ export class TrafficManager {
     });
   }
 
-  getVehicles() {
-    return this.vehicles;
+  setDensity(density, position) {
+    this.ambient.setDensity(density, position);
+  }
+
+  getVehicleCount() {
+    return this.collidableVehicles.length + this.ambient.activeCount;
+  }
+
+  dispose() {
+    this.ambient.dispose();
   }
 
   getCollidableVehicles() {

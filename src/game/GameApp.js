@@ -300,7 +300,9 @@ export class GameApp {
     this.scene.add(this.lightningFlash);
 
     this.player = new PlayerController(this.scene, this.input, GAME_CONFIG, this.worldData.spawnPoint);
-    this.traffic = new TrafficManager(this.scene, GAME_CONFIG, this.worldData.flightPaths);
+    this.traffic = new TrafficManager(this.scene, GAME_CONFIG, this.worldData);
+    this.ui.setGraphicsControls('ambientTraffic', GAME_CONFIG.ambientTraffic,
+      ({ density }) => this.traffic.setDensity(density, this.player.mesh.position));
     this.missions = new MissionSystem(this.scene, this.worldData, GAME_CONFIG, this.ui, this.effects);
     this.missions.setFakePassengerHandler(({ robberyAmount }) => this.onFakePassengerRobbed(robberyAmount));
     this.missions.setFinaleHandler(() => this.onFinaleTriggered());
@@ -1224,7 +1226,7 @@ export class GameApp {
       this.player.update(delta, this.energy.getDriveState());
       this.enforceCityLimits();
       this.updateExtractionMarker(delta);
-      this.traffic.update(delta);
+      this.traffic.update(delta, this.player.mesh.position);
       this.energy.update(delta, this.player);
       this.latestEnergyState = this.energy.getState();
       if (this.runtimeDialogueUnlocked) {
@@ -1288,7 +1290,7 @@ export class GameApp {
         this.playLowFuelDialogue();
       }
 
-      this.missions.update(delta, this.player, this.traffic.getVehicles());
+      this.missions.update(delta, this.player);
       this.cameraController.update(delta, this.player.velocity);
       this.updateLightningFlash(delta);
       this.atmosphere.update(delta, this.lightningChallengeActive, this.lightningFlashTimer / this.lightningConfig.flashSeconds);
@@ -1349,7 +1351,7 @@ export class GameApp {
         textures: this.renderer.info.memory.textures,
         drawCalls: this.renderer.info.render.calls,
         triangles: this.renderer.info.render.triangles,
-        traffic: this.traffic.getVehicles().length,
+        traffic: this.traffic.getVehicleCount(),
         rivals: this.rivals.getState().activeRivals,
         effects: this.effects.getActiveCount(),
         voiceActive: this.voiceover.isActive(),
@@ -1404,6 +1406,7 @@ export class GameApp {
     this.navigatorOfflineStaticAudio.pause();
     this.navigatorOfflineStaticAudio.src = '';
     this.perfOverlay?.destroy();
+    this.traffic.dispose();
     this.reflections.dispose();
     this.cityReflections.dispose();
     this.atmosphere.dispose();

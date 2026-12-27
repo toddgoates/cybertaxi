@@ -3,6 +3,7 @@ import { CityInstances, createFacadeMaterial, createSignMaterial } from './CityI
 import { finishMaps, streetMaps } from './SurfaceMaps.js';
 import { neonColor } from './Neon.js';
 import { addBridge, planArchitecture, towerSections } from './Architecture.js';
+import { createSeededRandom } from './SeededRandom.js';
 
 const DISTRICTS = [
   { name: 'Neon Downtown', grid: new THREE.Vector2(-1, -1), palette: [0x12d7ff, 0xff4fd8, 0xb86bff], baseColor: 0x12192b, height: [30, 110], density: 0.92 },
@@ -22,17 +23,6 @@ const DISTRICT_SKY_TINTS = {
 
 function randRange(min, max) {
   return min + Math.random() * (max - min);
-}
-
-function createSeededRandom(seed) {
-  let value = THREE.MathUtils.euclideanModulo(Math.trunc(seed) * 9973 + 17, 2147483646) + 1;
-  const random = () => {
-    value = (value * 16807) % 2147483647;
-    return (value - 1) / 2147483646;
-  };
-  random.range = (min, max) => min + random() * (max - min);
-  random.pick = (list) => list[Math.floor(random() * list.length)];
-  return random;
 }
 
 function createSkyTexture() {

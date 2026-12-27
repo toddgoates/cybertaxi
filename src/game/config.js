@@ -73,8 +73,8 @@ export const GAME_CONFIG = {
   },
   traffic: {
     obstacleCount: 56,
-    ambientCount: 54,
   },
+  ambientTraffic: { density: 'medium' },
   rivals: {
     poolSize: 52,
     despawnDistance: 900,

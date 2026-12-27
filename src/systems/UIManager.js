@@ -160,6 +160,18 @@ export class UIManager {
             <label>Radius <input type="range" name="radius" min="0" max="1" step="0.01"><output></output></label>
             <button class="hud__button" type="button">Reset bloom</button>
           </details>
+          <details class="hud__graphics" name="graphics" data-settings="ambientTraffic">
+            <summary>Ambient traffic</summary>
+            <label>Density
+              <select class="hud__button" name="density">
+                <option value="off">Off</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <button class="hud__button" type="button">Reset traffic</button>
+          </details>
           <div class="hud__pause-subtitle">Press Esc to resume</div>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CityInstances, createFacadeMaterial, createSignMaterial } from './CityInstances.js';
 
 const DISTRICTS = [
   { name: 'Neon Downtown', grid: new THREE.Vector2(-1, -1), palette: [0x12d7ff, 0xff4fd8, 0xb86bff], baseColor: 0x12192b, height: [30, 110], density: 0.92 },
@@ -20,16 +21,15 @@ function randRange(min, max) {
   return min + Math.random() * (max - min);
 }
 
-function pickOne(list) {
-  return list[Math.floor(Math.random() * list.length)];
-}
-
 function createSeededRandom(seed) {
-  let value = seed * 9973 + 17;
-  return () => {
+  let value = THREE.MathUtils.euclideanModulo(Math.trunc(seed) * 9973 + 17, 2147483646) + 1;
+  const random = () => {
     value = (value * 16807) % 2147483647;
     return (value - 1) / 2147483646;
   };
+  random.range = (min, max) => min + random() * (max - min);
+  random.pick = (list) => list[Math.floor(random() * list.length)];
+  return random;
 }
 
 function createSkyTexture() {
@@ -66,60 +66,15 @@ function createSkyTexture() {
   return texture;
 }
 
-function createWindowTexture(baseColor, windowColor, seed) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 256;
-  const context = canvas.getContext('2d');
-  const random = createSeededRandom(seed);
-
-  context.fillStyle = baseColor;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  const rows = 24;
-  const cols = 10;
-  const marginX = 8;
-  const marginY = 10;
-  const gapX = 4;
-  const gapY = 4;
-  const windowWidth = (canvas.width - marginX * 2 - gapX * (cols - 1)) / cols;
-  const windowHeight = (canvas.height - marginY * 2 - gapY * (rows - 1)) / rows;
-  const darkWindow = 'rgba(8, 14, 24, 0.92)';
-
-  for (let row = 0; row < rows; row += 1) {
-    const rowBias = random();
-    for (let col = 0; col < cols; col += 1) {
-      const x = marginX + col * (windowWidth + gapX);
-      const y = marginY + row * (windowHeight + gapY);
-      const lit = random() > 0.28 - rowBias * 0.14;
-      context.fillStyle = lit ? windowColor : darkWindow;
-      context.fillRect(x, y, windowWidth, windowHeight);
-
-      if (lit && random() > 0.68) {
-        context.fillStyle = 'rgba(255,255,255,0.16)';
-        context.fillRect(x, y, windowWidth, windowHeight * 0.22);
-      }
-    }
-  }
-
-  context.fillStyle = 'rgba(255,255,255,0.04)';
-  for (let i = 0; i < 6; i += 1) {
-    context.fillRect(0, random() * canvas.height, canvas.width, 1.5);
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 export class CityGenerator {
   constructor(scene, config) {
     this.scene = scene;
     this.config = config;
     this.skyTexture = createSkyTexture();
-    this.districtResources = new Map();
+    this.instances = new CityInstances();
+    this.neonTime = { value: 0 };
+    this.signMaterial = createSignMaterial(this.neonTime);
     this.skySearchlights = [];
-    this.animatedNeon = [];
     this.rain = null;
   }
 
@@ -135,10 +90,11 @@ export class CityGenerator {
     this.addGround();
     this.addRain();
 
-    DISTRICTS.forEach((district) => {
+    DISTRICTS.forEach((district, index) => {
       const center = new THREE.Vector2(district.grid.x * districtSpacing, district.grid.y * districtSpacing);
       districtAnchors.push({ name: district.name, position: new THREE.Vector3(center.x, 18, center.y) });
-      this.addDistrict(district, center, colliders, flightPaths, stationCandidates);
+      const seed = (this.config.citySeed ?? 0) + index * 10000;
+      this.addDistrict(district, center, colliders, flightPaths, stationCandidates, seed);
     });
 
     const energyStationCandidates = this.selectEnergyStations(stationCandidates);
@@ -147,7 +103,15 @@ export class CityGenerator {
       position: station.position,
     }));
 
-    this.addSkySearchlights(stationCandidates, energyStationCandidates);
+    const searchlights = this.selectSearchlightAnchors(stationCandidates, energyStationCandidates);
+    const reserved = [...energyStations.map((station) => station.position), ...searchlights];
+    for (const candidate of stationCandidates) {
+      if (!reserved.some((position) => position.equals(candidate.position))) {
+        this.addRooftopProps(candidate.roof);
+      }
+    }
+    this.instances.flush(this.scene);
+    this.addSkySearchlights(searchlights);
     this.addSkyBlimps(colliders, blimpAnchors);
 
     return {
@@ -277,220 +241,12 @@ export class CityGenerator {
     this.scene.add(rain);
   }
 
-  createPanelStrip(length, horizontal, material) {
-    return new THREE.Mesh(
-      new THREE.BoxGeometry(horizontal ? length : 0.18, horizontal ? 0.18 : length, 0.1),
-      material,
-    );
-  }
-
-  addBuildingSkin(group, resources, center, dimensions, district) {
-    const { x, z } = center;
-    const { width, depth, height } = dimensions;
-    const edgeMaterial = resources.edgeMaterial;
-    const panelMaterial = resources.panelMaterial;
-
-    if (height > 42 && Math.random() > 0.5) {
-      [-1, 1].forEach((sx) => {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.34, height + 0.6, 0.34), edgeMaterial);
-        post.position.set(x + sx * (width * 0.5 - 0.22), height * 0.5, z - depth * 0.5 + 0.22);
-        group.add(post);
-      });
-    }
-
-    const rows = Math.max(1, Math.floor(height / 42));
-    for (let row = 1; row <= rows; row += 1) {
-      const y = (height / (rows + 1)) * row;
-      const front = this.createPanelStrip(width - 0.7, true, panelMaterial);
-      front.position.set(x, y, z + depth * 0.5 + 0.08);
-      group.add(front);
-
-      const back = front.clone();
-      back.position.z = z - depth * 0.5 - 0.08;
-      group.add(back);
-
-      if (height > 72 && row === rows && Math.random() > 0.5) {
-        const side = this.createPanelStrip(depth - 0.7, true, panelMaterial);
-        side.rotation.y = Math.PI / 2;
-        side.position.set(x - width * 0.5 - 0.08, y, z);
-        group.add(side);
-      }
-    }
-
-    if (height > 78 && Math.random() > 0.72) {
-      const glowFrame = new THREE.Mesh(
-        new THREE.BoxGeometry(width + 0.26, 0.28, depth + 0.26),
-        pickOne(resources.glowMaterials),
-      );
-      glowFrame.position.set(x, height + 0.22, z);
-      group.add(glowFrame);
-    }
-
-    if (district.name === 'Corporate Spires' && height > 70 && Math.random() > 0.5) {
-      const crown = new THREE.Mesh(
-        new THREE.BoxGeometry(width * 0.82, 1.8, depth * 0.82),
-        resources.capMaterial,
-      );
-      crown.position.set(x, height + 1.1, z);
-      group.add(crown);
-    }
-  }
-
-  addRooftopProps(group, resources, center, dimensions, district) {
-    const { x, z } = center;
-    const { width, depth, height } = dimensions;
-    const roofY = height + 0.6;
-
-    if (Math.random() > 0.52) {
-      const vent = new THREE.Mesh(
-        new THREE.BoxGeometry(width * randRange(0.12, 0.2), randRange(1.4, 2.8), depth * randRange(0.1, 0.18)),
-        resources.darkMetalMaterial,
-      );
-      vent.position.set(x + randRange(-width * 0.2, width * 0.2), roofY + vent.geometry.parameters.height * 0.5, z + randRange(-depth * 0.2, depth * 0.2));
-      group.add(vent);
-    }
-
-    if (height > 48 && Math.random() > 0.8) {
-      const panel = new THREE.Mesh(
-        new THREE.BoxGeometry(width * randRange(0.14, 0.28), 0.26, depth * randRange(0.18, 0.28)),
-        pickOne(resources.glowMaterials),
-      );
-      panel.position.set(x + randRange(-width * 0.18, width * 0.18), roofY + 0.3, z + randRange(-depth * 0.18, depth * 0.18));
-      group.add(panel);
-    }
-
-    if (height > 46 && Math.random() > 0.68) {
-      const mastHeight = randRange(5, district.name === 'Corporate Spires' ? 15 : 10);
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, mastHeight, 8), resources.darkMetalMaterial);
-      mast.position.set(x + randRange(-width * 0.24, width * 0.24), roofY + mastHeight * 0.5, z + randRange(-depth * 0.24, depth * 0.24));
-      group.add(mast);
-
-      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 10), pickOne(resources.glowMaterials));
-      tip.position.copy(mast.position).add(new THREE.Vector3(0, mastHeight * 0.5, 0));
-      group.add(tip);
-    }
-
-    if (district.name !== 'Corporate Spires' && height > 34 && Math.random() > 0.9) {
-      const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.8, 2.8, 12), resources.darkMetalMaterial);
-      tank.position.set(x + randRange(-width * 0.14, width * 0.14), roofY + 2.2, z + randRange(-depth * 0.14, depth * 0.14));
-      group.add(tank);
-      [-1.1, 1.1].forEach((offset) => {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.18), resources.darkMetalMaterial);
-        leg.position.set(tank.position.x + offset, roofY + 1, tank.position.z + 0.75);
-        group.add(leg);
-        const backLeg = leg.clone();
-        backLeg.position.z = tank.position.z - 0.75;
-        group.add(backLeg);
-      });
-    }
-  }
-
-  addNeonSign(group, resources, center, dimensions) {
-    const { x, z } = center;
-    const { width, depth, height } = dimensions;
-    const signWidth = width * randRange(0.34, 0.62);
-    const signHeight = randRange(4, Math.min(12, Math.max(5, height * 0.16)));
-    const side = Math.floor(Math.random() * 4);
-    const colorIndex = Math.floor(Math.random() * resources.neonMaterials.length);
-    const emissiveColor = resources.palette[colorIndex % resources.palette.length];
-
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(signWidth, signHeight),
-      new THREE.MeshBasicMaterial({ color: emissiveColor, transparent: true, opacity: 0.9, toneMapped: false, side: THREE.DoubleSide }),
-    );
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(signWidth + 1.2, signHeight + 1.2, 0.2),
-      resources.darkMetalMaterial,
-    );
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.24, signHeight + 2.8, 0.24), resources.darkMetalMaterial);
-    const y = randRange(12, Math.max(18, height - 12));
-
-    if (side === 0) {
-      sign.position.set(x, y, z + depth * 0.5 + 0.9);
-      frame.position.set(x, y, z + depth * 0.5 + 0.72);
-      bar.position.set(x - signWidth * 0.42, y - 0.4, z + depth * 0.5 + 0.4);
-    } else if (side === 1) {
-      sign.position.set(x, y, z - depth * 0.5 - 0.9);
-      sign.rotation.y = Math.PI;
-      frame.position.set(x, y, z - depth * 0.5 - 0.72);
-      bar.position.set(x + signWidth * 0.42, y - 0.4, z - depth * 0.5 - 0.4);
-    } else if (side === 2) {
-      sign.position.set(x + width * 0.5 + 0.9, y, z);
-      sign.rotation.y = -Math.PI / 2;
-      frame.position.set(x + width * 0.5 + 0.72, y, z);
-      frame.rotation.y = -Math.PI / 2;
-      bar.position.set(x + width * 0.5 + 0.4, y - 0.4, z + signWidth * 0.42);
-    } else {
-      sign.position.set(x - width * 0.5 - 0.9, y, z);
-      sign.rotation.y = Math.PI / 2;
-      frame.position.set(x - width * 0.5 - 0.72, y, z);
-      frame.rotation.y = Math.PI / 2;
-      bar.position.set(x - width * 0.5 - 0.4, y - 0.4, z - signWidth * 0.42);
-    }
-
-    group.add(frame, sign, bar);
-    this.animatedNeon.push({
-      material: sign.material,
-      pulse: 0.72 + Math.random() * 0.25,
-      speed: 2.4 + Math.random() * 2.8,
-      phase: Math.random() * Math.PI * 2,
-    });
-  }
-
-  addTieredTower(group, resources, district, center, baseDimensions) {
-    const tiers = baseDimensions.height > 72 && Math.random() > 0.74 ? 2 : baseDimensions.height > 44 && Math.random() > 0.82 ? 1 : 0;
-    let currentWidth = baseDimensions.width;
-    let currentDepth = baseDimensions.depth;
-    let heightBuilt = 0;
-
-    for (let tier = 0; tier <= tiers; tier += 1) {
-      const segmentHeight = tier === tiers
-        ? baseDimensions.height - heightBuilt
-        : baseDimensions.height * randRange(0.32, 0.5);
-      const segment = new THREE.Mesh(
-        new THREE.BoxGeometry(currentWidth, segmentHeight, currentDepth),
-        pickOne(resources.buildingMaterials),
-      );
-      segment.position.set(center.x, heightBuilt + segmentHeight * 0.5, center.z);
-      segment.position.x += tier > 0 ? randRange(-0.12, 0.12) * baseDimensions.width : 0;
-      segment.position.z += tier > 0 ? randRange(-0.12, 0.12) * baseDimensions.depth : 0;
-      group.add(segment);
-
-      this.addBuildingSkin(group, resources, { x: segment.position.x, z: segment.position.z }, {
-        width: currentWidth,
-        depth: currentDepth,
-        height: heightBuilt + segmentHeight,
-      }, district);
-
-      heightBuilt += segmentHeight;
-      currentWidth *= randRange(0.7, 0.88);
-      currentDepth *= randRange(0.7, 0.9);
-    }
-
-    const rooftopCenter = new THREE.Vector3(center.x, heightBuilt, center.z);
-    this.decorateTower(group, resources, center.x, center.z, baseDimensions.width, baseDimensions.depth, heightBuilt);
-    if (heightBuilt > 30 && Math.random() > 0.45) {
-      this.addRooftopProps(group, resources, center, { ...baseDimensions, height: heightBuilt }, district);
-    }
-    if (heightBuilt > 26 && Math.random() > 0.76) {
-      this.addNeonSign(group, resources, center, { ...baseDimensions, height: heightBuilt });
-    }
-
-    return {
-      rooftopCenter,
-      height: heightBuilt,
-      width: baseDimensions.width,
-      depth: baseDimensions.depth,
-    };
-  }
-
-  addSkySearchlights(candidates, excludedCandidates = []) {
+  addSkySearchlights(searchlightAnchors) {
     const beamGeometry = new THREE.CylinderGeometry(3.8, 13.5, 180, 24, 1, true);
     const capGeometry = new THREE.SphereGeometry(4.6, 18, 18);
     const mastGeometry = new THREE.CylinderGeometry(2.8, 3.6, 16, 12);
     const baseGeometry = new THREE.CylinderGeometry(7.2, 8.8, 5.5, 16);
     const beamColors = [0x7be5ff, 0xff7ee6, 0xffef7a];
-    const searchlightAnchors = this.selectSearchlightAnchors(candidates, excludedCandidates);
 
     searchlightAnchors.forEach((anchor, index) => {
       const color = beamColors[index % beamColors.length];
@@ -616,6 +372,7 @@ export class CityGenerator {
   }
 
   addSkyBlimps(colliders, blimpAnchors = []) {
+    const random = createSeededRandom((this.config.citySeed ?? 0) + 40000);
     const hullMaterial = new THREE.MeshStandardMaterial({
       color: 0x2a3140,
       emissive: 0x0b1324,
@@ -656,12 +413,12 @@ export class CityGenerator {
     positions.forEach((position, index) => {
       const group = new THREE.Group();
       group.position.copy(position);
-      group.rotation.y = randRange(0, Math.PI * 2);
-      group.rotation.z = randRange(-0.08, 0.08);
+      group.rotation.y = random.range(0, Math.PI * 2);
+      group.rotation.z = random.range(-0.08, 0.08);
 
-      const hullLength = randRange(42, 56);
-      const hullHeight = randRange(11.5, 15.5);
-      const hullWidth = randRange(14, 18);
+      const hullLength = random.range(42, 56);
+      const hullHeight = random.range(11.5, 15.5);
+      const hullWidth = random.range(14, 18);
       const neonColor = GLOBAL_NEON_PALETTE[index % GLOBAL_NEON_PALETTE.length];
       const neonMaterial = new THREE.MeshBasicMaterial({ color: neonColor, toneMapped: false });
       const glowMaterial = new THREE.MeshBasicMaterial({
@@ -733,148 +490,209 @@ export class CityGenerator {
     });
   }
 
-  getDistrictResources(district) {
-    if (this.districtResources.has(district.name)) {
-      return this.districtResources.get(district.name);
+  addStreets(center, step, district) {
+    // Bake the streets, curbs and lane markings into one repeating city block.
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#101423';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#293246';
+    ctx.fillRect(25, 25, 206, 206);
+    ctx.fillStyle = '#191f32';
+    ctx.fillRect(30, 30, 196, 196);
+    ctx.fillStyle = new THREE.Color(district.palette[0]).getStyle();
+    for (let side = 0; side < 4; side++) {
+      ctx.globalAlpha = 0.42;
+      ctx.fillRect(35, 25, 186, 2);
+      ctx.globalAlpha = 0.7;
+      for (let x = 40; x < 220; x += 32) ctx.fillRect(x, 0, 15, 1);
+      for (let x = 24; x < 44; x += 5) ctx.fillRect(x, 5, 3, 15);
+      ctx.translate(256, 0);
+      ctx.rotate(Math.PI / 2);
     }
-
-    const accentPalette = [...district.palette, ...GLOBAL_NEON_PALETTE];
-    const buildingMaterials = Array.from({ length: 5 }, (_, index) => {
-      const tint = new THREE.Color(district.baseColor ?? 0x121827);
-      tint.offsetHSL((index - 2) * 0.012, 0.05, index * 0.012);
-      const texture = createWindowTexture(tint.getStyle(), new THREE.Color(accentPalette[index % accentPalette.length]).getStyle(), index + district.grid.x * 11 + district.grid.y * 19);
-      return new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        map: texture,
-        emissiveMap: texture,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 0.95,
-        metalness: 0.16,
-        roughness: 0.68,
-      });
-    });
-    const neonMaterials = accentPalette.map((color) => new THREE.MeshBasicMaterial({ color, toneMapped: false }));
-    const glowMaterials = accentPalette.map((color) => new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.8,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    }));
-    const darkMetalMaterial = new THREE.MeshStandardMaterial({ color: 0x0d131f, metalness: 0.35, roughness: 0.58 });
-    const edgeMaterial = new THREE.MeshStandardMaterial({ color: 0x1e2738, emissive: district.palette[0], emissiveIntensity: 0.08, metalness: 0.24, roughness: 0.52 });
-    const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x182031, emissive: district.palette[district.palette.length - 1], emissiveIntensity: 0.04, metalness: 0.18, roughness: 0.64 });
-    const capMaterial = new THREE.MeshStandardMaterial({ color: 0x27324a, emissive: district.palette[1] ?? district.palette[0], emissiveIntensity: 0.12, metalness: 0.28, roughness: 0.48 });
-
-    const resources = {
-      buildingMaterials,
-      neonMaterials,
-      glowMaterials,
-      darkMetalMaterial,
-      edgeMaterial,
-      panelMaterial,
-      capMaterial,
-      palette: accentPalette,
-    };
-    this.districtResources.set(district.name, resources);
-    return resources;
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    const span = this.config.districtSpacing * 2;
+    map.repeat.setScalar(span / step);
+    map.offset.setScalar((1 - span / step) / 2);
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(span, span), new THREE.MeshBasicMaterial({ map }));
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(center.x, 0.15, center.y);
+    this.scene.add(road);
   }
 
-  decorateTower(group, resources, posX, posZ, width, depth, height) {
-    if (height > 24 && Math.random() > 0.32) {
-      const stripHeight = height * randRange(0.45, 0.88);
-      const verticalStrip = new THREE.Mesh(
-        new THREE.BoxGeometry(randRange(0.35, 0.9), stripHeight, 0.32),
-        pickOne(resources.glowMaterials),
-      );
-      const side = Math.floor(Math.random() * 4);
-      if (side === 0) verticalStrip.position.set(posX - width * 0.5 - 0.18, stripHeight * 0.5 + randRange(2, 8), posZ + depth * 0.16);
-      if (side === 1) verticalStrip.position.set(posX + width * 0.5 + 0.18, stripHeight * 0.5 + randRange(2, 8), posZ - depth * 0.18);
-      if (side === 2) {
-        verticalStrip.geometry = new THREE.BoxGeometry(0.32, stripHeight, randRange(0.35, 0.9));
-        verticalStrip.position.set(posX + width * 0.12, stripHeight * 0.5 + randRange(2, 8), posZ - depth * 0.5 - 0.18);
+  addNeonSign(x, y, z, width, height, yaw, color) {
+    const batch = this.instances;
+    batch.add(batch.metal, 0x24314a, x, y, z, width + 0.6, height + 0.6, 0.4, yaw);
+    batch.add(this.signMaterial, color, x + Math.sin(yaw) * 0.22, y, z + Math.cos(yaw) * 0.22,
+      width, height, 1, yaw, batch.plane);
+  }
+
+  addTieredTower(district, facade, random, base) {
+    const batch = this.instances;
+    const corporate = district.name === 'Corporate Spires';
+    const market = district.name === 'Night Market';
+    const tiers = base.height > 85 && random() < (corporate ? 0.62 : 0.35) ? 3
+      : base.height > 42 && random() < 0.42 ? 2 : 1;
+    const accent = random.pick(district.palette);
+    const tint = new THREE.Color(random.pick(district.palette))
+      .lerp(new THREE.Color(0xffffff), random.range(0.02, 0.28))
+      .multiplyScalar(random.range(0.55, 1.2));
+    const trim = new THREE.Color(district.baseColor).multiplyScalar(random.range(2, 5));
+    const side = Math.floor(random() * 4);
+    let { x, z, width, depth } = base;
+    let bottom = 0;
+
+    for (let tier = 0; tier < tiers; tier++) {
+      const top = tier === tiers - 1 ? base.height
+        : base.height * ((tier + 1) / tiers + random.range(-0.04, 0.12));
+      const height = top - bottom;
+      const mid = bottom + height / 2;
+      batch.add(facade, tint, x, mid, z, width, height, depth);
+      batch.add(batch.metal, trim, x, top - 0.42, z, width + 0.24, 0.86, depth + 0.24);
+      if (random() < 0.65) {
+        batch.add(batch.neon, accent, x, top - 0.95, z, width + 0.14, 0.2, depth + 0.14);
       }
-      if (side === 3) {
-        verticalStrip.geometry = new THREE.BoxGeometry(0.32, stripHeight, randRange(0.35, 0.9));
-        verticalStrip.position.set(posX - width * 0.15, stripHeight * 0.5 + randRange(2, 8), posZ + depth * 0.5 + 0.18);
+      const floors = Math.floor(height / random.range(18, 35));
+      for (let i = 1; i <= floors; i++) {
+        batch.add(batch.metal, trim, x, bottom + height * i / (floors + 1), z,
+          width + 0.18, random.range(0.28, 0.8), depth + 0.18);
       }
-      group.add(verticalStrip);
+
+      // Service ribs and signs follow the actual wall of each setback.
+      const yaw = side * Math.PI / 2;
+      const span = side % 2 ? depth : width;
+      const radius = (side % 2 ? width : depth) / 2;
+      const wallX = x + Math.sin(yaw) * (radius + 0.12);
+      const wallZ = z + Math.cos(yaw) * (radius + 0.12);
+      for (const offset of [-span * 0.44, span * 0.44]) {
+        const ribX = wallX + Math.cos(yaw) * offset;
+        const ribZ = wallZ - Math.sin(yaw) * offset;
+        batch.add(batch.metal, trim, ribX, mid, ribZ, 0.85, height, 0.38, yaw);
+        if (corporate || random() < 0.45) {
+          batch.add(batch.neon, accent, ribX + Math.sin(yaw) * 0.2, mid, ribZ + Math.cos(yaw) * 0.2,
+            0.28, height * random.range(0.52, 0.94), 0.08, yaw);
+        }
+      }
+      if (height > 12 && random() < (market ? 0.94 : 0.56)) {
+        const signWidth = span * random.range(0.46, 0.72);
+        const offset = random.range(-0.05, 0.05) * span;
+        this.addNeonSign(wallX + Math.sin(yaw) * 0.23 + Math.cos(yaw) * offset,
+          bottom + height * random.range(0.32, 0.72),
+          wallZ + Math.cos(yaw) * 0.23 - Math.sin(yaw) * offset,
+          signWidth, Math.min(height * 0.42, signWidth * random.range(0.38, 0.62)), yaw,
+          random.pick(random() < 0.8 ? district.palette : GLOBAL_NEON_PALETTE));
+      }
+
+      if (tier < tiers - 1) {
+        const insetX = width * random.range(0.06, 0.16);
+        const insetZ = depth * random.range(0.06, 0.16);
+        x += random.range(-insetX, insetX);
+        z += random.range(-insetZ, insetZ);
+        width -= 2 * insetX;
+        depth -= 2 * insetZ;
+      }
+      bottom = top;
     }
+    return { x, z, width, depth, height: base.height, accent, district, random };
+  }
 
-    if (height > 20 && Math.random() > 0.45) {
-      const crown = new THREE.Mesh(
-        new THREE.BoxGeometry(width * randRange(0.42, 0.82), 0.72, depth * randRange(0.42, 0.82)),
-        pickOne(resources.glowMaterials),
-      );
-      crown.position.set(posX, height + 0.4, posZ);
-      group.add(crown);
+  addRooftopProps({ x, z, width, depth, height, accent, district, random }) {
+    const batch = this.instances;
+    const steel = random.pick([0x36445c, 0x506079, 0x273247]);
+    const industrial = district.name === 'Industrial Sector';
+    const corporate = district.name === 'Corporate Spires';
+    const yaw = random.range(-0.25, 0.25);
+    const cap = random.range(0.6, corporate ? 2 : 1.4);
+    batch.add(batch.metal, steel, x, height + cap / 2, z, width * 0.74, cap, depth * 0.74);
+    const roof = height + cap;
+    const size = Math.min(width, depth) * random.range(0.13, 0.21);
+    const count = 1 + Math.floor(random() * 3);
+    for (let i = 0; i < count; i++) {
+      const px = x + (i - (count - 1) / 2) * width * 0.23;
+      const pz = z + depth * 0.17;
+      const tank = random() < (industrial ? 0.8 : 0.18);
+      const h = tank ? random.range(1.8, 3.5) : random.range(0.5, 1.5);
+      const shape = tank ? batch.cylinder : batch.box;
+      batch.add(batch.metal, steel, px, roof + h / 2, pz, size, h, size, yaw, shape);
+      batch.add(batch.metal, 0x101826, px, roof + h + 0.08, pz, size * 0.74, 0.16, size * 0.74, yaw, shape);
     }
-
-    if (height > 18 && Math.random() > 0.58) {
-      const panel = new THREE.Mesh(
-        new THREE.BoxGeometry(width * randRange(0.38, 0.72), randRange(5, 11), 0.68),
-        pickOne(resources.neonMaterials),
-      );
-      panel.position.set(posX, randRange(12, Math.max(18, height - 10)), posZ + depth * 0.5 + 0.7);
-      group.add(panel);
-
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(panel.geometry.parameters.width + 1.2, panel.geometry.parameters.height + 1.1, 0.18),
-        resources.darkMetalMaterial,
-      );
-      frame.position.copy(panel.position).add(new THREE.Vector3(0, 0, -0.36));
-      group.add(frame);
+    if (height > 46 && random() < (corporate ? 0.55 : 0.3)) {
+      const mast = random.range(4, corporate ? 14 : 9);
+      const px = x + width * random.range(-0.26, 0.26);
+      const pz = z - depth * 0.19;
+      batch.add(batch.metal, steel, px, roof + mast / 2, pz, 0.38, mast, 0.38, yaw);
+      batch.add(batch.neon, accent, px, roof + mast, pz, 0.56, 0.8, 0.56, yaw);
     }
   }
 
-  addDistrict(district, center, colliders, flightPaths, stationCandidates) {
-    const group = new THREE.Group();
-    const resources = this.getDistrictResources(district);
+  addDistantSkyline(district, facade, random) {
+    // Scenery only, beyond the automatic turnaround and clear of playable lanes.
+    const limit = this.config.districtSpacing + this.config.districtSize / 2
+      + this.config.cityLimits.turnAroundBuffer;
+    for (const alongX of [false, true]) {
+      for (let i = 0; i < 48; i++) {
+        const along = i * 28 + random.range(0, 18);
+        const across = limit + random.range(95, 225);
+        const x = district.grid.x * (alongX ? along : across);
+        const z = district.grid.y * (alongX ? across : along);
+        const height = random.range(48, 155) + 85 * Math.max(0, Math.sin(i * 0.55));
+        const yaw = random.range(-0.4, 0.4);
+        const width = random.range(20, 42);
+        const depth = random.range(20, 42);
+        const tint = new THREE.Color(random.pick(district.palette)).multiplyScalar(0.42);
+        this.instances.add(facade, tint, x, height / 2, z, width, height, depth, yaw);
+        if (height > 145) {
+          const cap = random.range(12, 45);
+          this.instances.add(facade, tint, x, height + cap / 2, z, width * 0.62, cap, depth * 0.62, yaw);
+        }
+      }
+    }
+  }
+
+  addDistrict(district, center, colliders, flightPaths, stationCandidates, seed) {
+    const layout = createSeededRandom(seed);
+    const facade = createFacadeMaterial(createSeededRandom(seed + 1), district);
     const districtSize = this.config.districtSize;
-    const districtFootprint = this.config.districtSpacing * 0.94;
     const halfDistrict = districtSize / 2;
     const roadHalf = districtSize * 0.45;
     const buildingInset = districtSize * 0.038;
     const step = districtSize / 20;
     const perimeter = halfDistrict * 0.88;
     const boulevard = halfDistrict * 0.5;
-    const roadMaterial = new THREE.MeshStandardMaterial({ color: 0x141b29, emissive: district.palette[0], emissiveIntensity: 0.14, metalness: 0.12, roughness: 0.8 });
-    const road = new THREE.Mesh(new THREE.BoxGeometry(districtFootprint, 1, districtFootprint), roadMaterial);
-    road.position.set(center.x, 0.5, center.y);
-    group.add(road);
-
-    const boulevardGlow = new THREE.Mesh(
-      new THREE.BoxGeometry(districtFootprint * 0.82, 0.2, districtFootprint * 0.82),
-      new THREE.MeshBasicMaterial({ color: pickOne(district.palette), transparent: true, opacity: 0.06, toneMapped: false }),
-    );
-    boulevardGlow.position.set(center.x, 0.22, center.y);
-    group.add(boulevardGlow);
-
+    this.addStreets(center, step, district);
+    this.addDistantSkyline(district, facade, createSeededRandom(seed + 3));
+    let lot = 0;
     for (let x = -roadHalf; x <= roadHalf; x += step) {
       for (let z = -roadHalf; z <= roadHalf; z += step) {
+        lot++;
         if (Math.abs(x) < buildingInset || Math.abs(z) < buildingInset) continue;
         const edgeFactor = Math.max(Math.abs(x), Math.abs(z)) / roadHalf;
         const densityBias = edgeFactor > 0.82 ? 0.08 : edgeFactor < 0.3 ? -0.04 : 0;
-        if (Math.random() > Math.min(0.985, district.density + densityBias)) continue;
+        if (layout() > Math.min(0.985, district.density + densityBias)) continue;
 
-        const width = randRange(11, 24);
-        const depth = randRange(11, 24);
-        const height = randRange(...district.height);
-        const posX = center.x + x + randRange(-step * 0.16, step * 0.16);
-        const posZ = center.y + z + randRange(-step * 0.16, step * 0.16);
+        const width = layout.range(11, 24);
+        const depth = layout.range(11, 24);
+        const height = layout.range(...district.height);
+        const posX = center.x + x + layout.range(-step * 0.16, step * 0.16);
+        const posZ = center.y + z + layout.range(-step * 0.16, step * 0.16);
 
-        const building = this.addTieredTower(group, resources, district, { x: posX, z: posZ }, { width, depth, height });
+        // A separate stream per lot keeps visual edits independent of obstacles.
+        const roof = this.addTieredTower(district, facade, createSeededRandom(seed + 100 + lot),
+          { x: posX, z: posZ, width, depth, height });
 
         colliders.push({
           type: 'building',
           min: new THREE.Vector3(posX - width / 2, 0, posZ - depth / 2),
-          max: new THREE.Vector3(posX + width / 2, building.height, posZ + depth / 2),
+          max: new THREE.Vector3(posX + width / 2, height, posZ + depth / 2),
         });
         stationCandidates.push({
           district: district.name,
-          height: building.height,
-          position: building.rooftopCenter.clone().add(new THREE.Vector3(0, 2.5, 0)),
+          height,
+          roof,
+          position: new THREE.Vector3(posX, height + 2.5, posZ),
         });
       }
     }
@@ -886,38 +704,16 @@ export class CityGenerator {
       new THREE.Vector3(center.x - perimeter * 0.72, 20, center.y + boulevard * 1.05),
     ];
 
-    billboardSpots.forEach((spot, index) => {
-      const boardWidth = randRange(20, 34);
-      const boardHeight = randRange(8, 14);
-      const color = billboardPalette[(index + Math.floor(Math.random() * billboardPalette.length)) % billboardPalette.length];
-      const facingCenter = new THREE.Vector3(center.x - spot.x, 0, center.y - spot.z).normalize();
-      const board = new THREE.Mesh(
-        new THREE.BoxGeometry(boardWidth, boardHeight, 1.4),
-        new THREE.MeshBasicMaterial({ color, toneMapped: false }),
-      );
-      board.position.copy(spot);
-      board.lookAt(spot.x + facingCenter.x, spot.y, spot.z + facingCenter.z);
-      group.add(board);
-
-      const frame = new THREE.Mesh(
-        new THREE.BoxGeometry(boardWidth + 2.4, boardHeight + 2.2, 0.5),
-        resources.darkMetalMaterial,
-      );
-      frame.position.copy(spot).add(new THREE.Vector3(0, 0, -0.55).applyQuaternion(board.quaternion));
-      frame.quaternion.copy(board.quaternion);
-      group.add(frame);
-
-      [-boardWidth * 0.32, boardWidth * 0.32].forEach((offsetX) => {
-        const support = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, spot.y - 4, 1.1),
-          resources.darkMetalMaterial,
-        );
-        support.position.copy(spot);
-        support.position.y = (spot.y - 4) * 0.5;
-        support.position.add(new THREE.Vector3(offsetX, -boardHeight * 0.08, -0.4).applyQuaternion(board.quaternion));
-        support.quaternion.copy(board.quaternion);
-        group.add(support);
-      });
+    const random = createSeededRandom(seed + 2);
+    billboardSpots.forEach((spot) => {
+      const width = random.range(20, 34);
+      const height = random.range(8, 14);
+      const yaw = Math.atan2(center.x - spot.x, center.y - spot.z);
+      this.addNeonSign(spot.x, spot.y, spot.z, width, height, yaw, random.pick(billboardPalette));
+      for (const offset of [-width * 0.32, width * 0.32]) {
+        this.instances.add(this.instances.metal, 0x222e43, spot.x + Math.cos(yaw) * offset,
+          spot.y / 2, spot.z - Math.sin(yaw) * offset, 1.1, spot.y, 1.1, yaw);
+      }
     });
 
     const roadLoop = [
@@ -945,8 +741,6 @@ export class CityGenerator {
       { district: district.name, kind: 'air', waypoints: airLoop },
       { district: district.name, kind: 'air', waypoints: skyLane },
     );
-
-    this.scene.add(group);
   }
 
   selectEnergyStations(candidates) {
@@ -991,11 +785,8 @@ export class CityGenerator {
 
   update(delta, playerPosition = null) {
     const time = performance.now() * 0.001;
-    this.animatedNeon.forEach((sign) => {
-      const flicker = 0.72 + Math.sin(time * sign.speed + sign.phase) * 0.12 + (Math.sin(time * sign.speed * 2.7 + sign.phase) > 0.94 ? -0.26 : 0);
-      sign.material.opacity = Math.max(0.4, flicker);
-    });
-
+    this.neonTime.value = time;
+    if (playerPosition) this.instances.updateVisibility(playerPosition);
     this.updateRain(delta, playerPosition);
 
     if (this.skySearchlights.length === 0) return;

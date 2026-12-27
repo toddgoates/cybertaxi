@@ -30,9 +30,19 @@ export class EnergySystem {
     ring.position.y = 0.6;
     group.add(ring);
 
+    const beaconMaterial = new THREE.MeshStandardMaterial({
+      color: 0x594727, emissive: color, emissiveIntensity: 1.55, transparent: true, depthWrite: false,
+    });
+    // Keep the long-range marker bright, but reveal the approach arrows
+    // and the taxi through the beacon when flying onto the pad.
+    beaconMaterial.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+        diffuseColor.a *= mix(0.14, 1.0, smoothstep(15.0, 48.0, length(vViewPosition)));
+        #include <opaque_fragment>
+      `);
+    };
     const beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.22, radius * 0.32, 7, 16),
-      new THREE.MeshStandardMaterial({ color: 0x594727, emissive: color, emissiveIntensity: 1.55 }),
+      new THREE.CylinderGeometry(radius * 0.22, radius * 0.32, 7, 16), beaconMaterial,
     );
     beacon.position.y = 3.8;
     group.add(beacon);

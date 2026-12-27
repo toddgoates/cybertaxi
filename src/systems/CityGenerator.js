@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CityInstances, createFacadeMaterial, createSignMaterial } from './CityInstances.js';
+import { CityInstances, createFacadeMaterial } from './CityInstances.js';
+import { createCityAds } from './CityAds.js';
 import { finishMaps, streetMaps } from './SurfaceMaps.js';
 import { neonColor } from './Neon.js';
 import { addBridge, planArchitecture, towerSections } from './Architecture.js';
@@ -73,9 +74,9 @@ export class CityGenerator {
     this.scene = scene;
     this.config = config;
     this.skyTexture = createSkyTexture();
-    this.instances = new CityInstances();
     this.neonTime = { value: 0 };
-    this.signMaterial = createSignMaterial(this.neonTime);
+    this.instances = new CityInstances(this.neonTime);
+    this.ads = createCityAds(this.neonTime);
     this.skySearchlights = [];
     this.shaftDensity = { value: 1 };
     this.shafts = [];
@@ -120,9 +121,10 @@ export class CityGenerator {
         if (!lot.reserved && !lot.restricted && !lot.landmark) this.addRooftopProps(lot.roof);
       });
       colliders.push(collider);
+      if (!lot.reserved) this.addRoofLights(lot);
     }
     for (const bridge of bridges) {
-      colliders.push(this.instances.structure('bridge', null, () => addBridge(this.instances, bridge)));
+      colliders.push(this.instances.structure('bridge', null, () => addBridge(this.instances, bridge, this.ads.guide)));
     }
     colliders.push(...blimpColliders);
     this.addLandingPads(energyStationCandidates);
@@ -314,6 +316,7 @@ export class CityGenerator {
   }
 
   addSkySearchlights(searchlightAnchors) {
+    const random = createSeededRandom(this.config.citySeed + 60000);
     const beamGeometry = new THREE.CylinderGeometry(1.9, 18, 210, 24, 1, true);
     const mastGeometry = new THREE.CylinderGeometry(2.8, 3.6, 16, 12);
     const baseGeometry = new THREE.CylinderGeometry(7.2, 8.8, 5.5, 16);
@@ -375,11 +378,12 @@ export class CityGenerator {
       this.skySearchlights.push({
         group,
         head,
-        phase: index * 1.9,
+        phase: random.range(0, Math.PI * 2),
+        heading: random.range(0, Math.PI * 2),
         yawAmplitude: 0.8 + index * 0.08,
         pitchBase: 0.95,
         pitchAmplitude: 0.18 + index * 0.02,
-        sweepSpeed: 0.34 + index * 0.05,
+        sweepSpeed: random.range(0.17, 0.29),
       });
     });
   }
@@ -584,6 +588,16 @@ export class CityGenerator {
       pad.scale.set(roof.width * 0.96, roof.depth * 0.96, 1);
       this.landingPads.push(pad);
       this.scene.add(pad);
+      for (let side = 0; side < 4; side++) {
+        // The energy beacon occupies the center. Approach from the four
+        // corners, including on narrow, rectangular station roofs.
+        const dx = (side < 2 ? -1 : 1) * roof.width * 0.365;
+        const dz = (side % 2 ? -1 : 1) * roof.depth * 0.365;
+        const span = Math.min(roof.width, roof.depth);
+        this.instances.decorate(this.ads.guide, neonColor(0xffcd58, 1.85),
+          roof.x + dx, pad.position.y + 0.05, roof.z + dz, span * 0.27, span * 0.084, 1,
+          Math.atan2(dz, -dx), this.instances.plane, -Math.PI / 2);
+      }
       const shaft = this.createShaft(beaconGeometry, 0xffcb60, 0.12);
       shaft.rotation.z = Math.PI;
       shaft.position.copy(position);
@@ -595,7 +609,7 @@ export class CityGenerator {
   addNeonSign(x, y, z, width, height, yaw, color) {
     const batch = this.instances;
     batch.add(batch.metal, 0x24314a, x, y, z, width + 0.6, height + 0.6, 0.4, yaw);
-    batch.add(this.signMaterial, neonColor(color, 2.25), x + Math.sin(yaw) * 0.22, y, z + Math.cos(yaw) * 0.22,
+    batch.add(this.ads.sign, neonColor(color, 2.25), x + Math.sin(yaw) * 0.22, y, z + Math.cos(yaw) * 0.22,
       width, height, 1, yaw, batch.plane);
   }
 
@@ -675,6 +689,25 @@ export class CityGenerator {
       height: roof.top, accent, district, random };
   }
 
+  addRoofLights({ roof, restricted, landmark }) {
+    const { x, z, height, width, depth, district } = roof;
+    const batch = this.instances;
+    if (height > 94 || landmark) {
+      batch.decorate(batch.neon, neonColor(0xff3446, 1.5), x - width * 0.41, height + 0.26,
+        z + depth * 0.36, 0.54, 0.52, 0.54);
+    }
+    // Sparse, intangible projections above the low roofline. Use an
+    // independent stream so adding campaigns never rerolls physical props.
+    if (restricted || landmark || width < 9 || height > 84) return;
+    const random = createSeededRandom(Math.floor(x * 853 + z * 179));
+    if (random() > (district.name === 'Night Market' ? 0.19 : 0.09)) return;
+    const span = Math.min(width * 1.12, 19);
+    const yaw = random.pick([0, Math.PI / 2]);
+    const color = random.pick(district.palette);
+    batch.decorate(this.ads.hologram, neonColor(color, 2.2), x, height + 6 + span * 0.25, z,
+      span, span * 0.5, 1, yaw, batch.plane);
+  }
+
   addRooftopProps({ x, z, width, depth, height, accent, district, random }) {
     const batch = this.instances;
     const steel = random.pick([0x36445c, 0x506079, 0x273247]);
@@ -695,8 +728,10 @@ export class CityGenerator {
       batch.add(batch.metal, steel, px, roof + h / 2, pz, size, h, size, yaw, shape);
       batch.add(batch.metal, 0x101826, px, roof + h + 0.08, pz, size * 0.74, 0.16, size * 0.74, yaw, shape);
       if (!tank && size > 1.6) {
+        batch.decorate(batch.fanMetal, 0x7186a7, px, roof + h + 0.18, pz,
+          size * 0.68, 0.032, size * 0.68, yaw, batch.fan);
         for (const offset of [-0.22, 0, 0.22]) {
-          batch.add(batch.metal, steel, px + offset * size * Math.cos(yaw), roof + h + 0.18,
+          batch.add(batch.metal, steel, px + offset * size * Math.cos(yaw), roof + h + 0.24,
             pz - offset * size * Math.sin(yaw), 0.09, 0.08, size * 0.7, yaw);
         }
       }
@@ -706,13 +741,13 @@ export class CityGenerator {
       const facing = random.range(-Math.PI, Math.PI);
       const pz = z - depth * 0.17;
       batch.add(batch.metal, steel, x, roof + 0.8, pz, 0.46, 1.6, 0.46);
-      batch.add(batch.metal, 0x96abc4, x, roof + 1.8, pz, diameter, diameter, diameter, facing, batch.dish);
+      batch.add(batch.dishMetal, 0x96abc4, x, roof + 1.8, pz, diameter, diameter, diameter, facing, batch.dish);
     } else if (height > 46 && random() < (corporate ? 0.55 : 0.3)) {
       const mast = random.range(4, corporate ? 14 : 9);
       const px = x + width * random.range(-0.26, 0.26);
       const pz = z - depth * 0.19;
       batch.add(batch.metal, steel, px, roof + mast / 2, pz, 0.38, mast, 0.38, yaw);
-      batch.add(batch.neon, accent, px, roof + mast, pz, 0.56, 0.8, 0.56, yaw);
+      batch.add(batch.neon, height > 80 ? neonColor(0xff3446, 1.5) : accent, px, roof + mast, pz, 0.56, 0.8, 0.56, yaw);
     }
   }
 
@@ -744,7 +779,7 @@ export class CityGenerator {
 
   addDistrict(district, center, flightPaths, stationCandidates, seed) {
     const layout = createSeededRandom(seed);
-    const facade = createFacadeMaterial(createSeededRandom(seed + 1), district);
+    const facade = createFacadeMaterial(createSeededRandom(seed + 1), district, this.neonTime);
     const districtSize = this.config.districtSize;
     const halfDistrict = districtSize / 2;
     const roadHalf = districtSize * 0.45;
@@ -793,14 +828,23 @@ export class CityGenerator {
     ];
 
     const random = createSeededRandom(seed + 2);
+    // One angled projection per approach at the district interchange.
+    // Stay outside the low traffic lanes, leaving the centerline clear.
+    for (let side = 0; side < 4; side++) {
+      const angle = side * Math.PI / 2;
+      const x = center.x + step * (0.55 * Math.cos(angle) + 2 * Math.sin(angle));
+      const z = center.y + step * (2 * Math.cos(angle) - 0.55 * Math.sin(angle));
+      this.instances.decorate(this.ads.hologram, neonColor(district.palette[side % 3], 2.05),
+        x, 32 + side * 3, z, 16, 7.5, 1, angle - 0.66, this.instances.plane);
+    }
     billboardSpots.forEach((spot) => {
       const width = random.range(20, 34);
       const height = random.range(8, 14);
       const yaw = Math.atan2(center.x - spot.x, center.y - spot.z);
       this.addNeonSign(spot.x, spot.y, spot.z, width, height, yaw, random.pick(billboardPalette));
       for (const offset of [-width * 0.32, width * 0.32]) {
-        this.instances.add(this.instances.metal, 0x222e43, spot.x + Math.cos(yaw) * offset,
-          spot.y / 2, spot.z - Math.sin(yaw) * offset, 1.1, spot.y, 1.1, yaw);
+        this.instances.add(this.instances.metal, 0x222e43, spot.x + Math.cos(yaw) * offset - Math.sin(yaw) * 0.68,
+          spot.y / 2, spot.z - Math.sin(yaw) * offset - Math.cos(yaw) * 0.68, 1.1, spot.y, 1.1, yaw);
       }
     });
 
@@ -872,8 +916,8 @@ export class CityGenerator {
   }
 
   update(delta, playerPosition = null) {
-    const time = performance.now() * 0.001;
-    this.neonTime.value = time;
+    this.neonTime.value += delta;
+    const time = this.neonTime.value;
     if (playerPosition) this.instances.updateVisibility(playerPosition);
     this.updateRain(delta, playerPosition);
 
@@ -882,7 +926,7 @@ export class CityGenerator {
     this.skySearchlights.forEach((searchlight) => {
       const swing = Math.sin(time * searchlight.sweepSpeed + searchlight.phase);
       const nod = Math.sin(time * (searchlight.sweepSpeed * 1.35) + searchlight.phase * 0.8);
-      searchlight.group.rotation.y = swing * searchlight.yawAmplitude;
+      searchlight.group.rotation.y = searchlight.heading + swing * searchlight.yawAmplitude;
       searchlight.head.rotation.z = searchlight.pitchBase + nod * searchlight.pitchAmplitude;
     });
   }

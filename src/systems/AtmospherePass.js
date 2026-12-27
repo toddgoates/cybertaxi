@@ -20,7 +20,7 @@ function bakeHaze(city, span) {
   const position = new THREE.Vector3();
   city.scene.traverse((mesh) => {
     if (!mesh.isInstancedMesh) return;
-    const sign = mesh.material === city.signMaterial;
+    const sign = mesh.material === city.ads.sign;
     if (!sign && mesh.material !== city.instances.neon) return;
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, transform);

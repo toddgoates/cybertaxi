@@ -64,7 +64,7 @@ export function planArchitecture(lots, paths, reserved, blimps) {
   return bridges;
 }
 
-export function addBridge(batch, { a, b, y, facade, color }) {
+export function addBridge(batch, { a, b, y, facade, color }, guide) {
   const x = (a.x + b.x) / 2;
   const z = (a.z + b.z) / 2;
   const yaw = Math.atan2(b.x - a.x, b.z - a.z);
@@ -75,6 +75,8 @@ export function addBridge(batch, { a, b, y, facade, color }) {
   for (const sign of [-1, 1]) {
     batch.add(batch.metal, trim, x, y + sign * 1.95, z, 5.2, 0.5, length, yaw);
     batch.add(batch.neon, light, x, y + sign * 1.63, z, 4.9, 0.16, length, yaw);
+    batch.decorate(guide, light, x + sign * Math.cos(yaw) * 2.43, y, z - sign * Math.sin(yaw) * 2.43,
+      7, 1.65, 1, yaw + sign * Math.PI / 2, batch.plane);
   }
   for (let t = -length / 2 + 6; t < length / 2; t += 7) {
     batch.add(batch.metal, trim, x + Math.sin(yaw) * t, y, z + Math.cos(yaw) * t, 4.8, 3.6, 0.36, yaw);

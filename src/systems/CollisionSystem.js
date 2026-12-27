@@ -124,10 +124,13 @@ const _partNormal = new THREE.Vector3();
 const _triangle = new THREE.Triangle();
 const _faceNormal = new THREE.Vector3();
 const _delta = new THREE.Vector3();
+const _rotation = new THREE.Matrix4();
+const _rotatingPart = new THREE.Matrix4();
 
 // Only reached for parts within one taxi radius. Test the actual sloped,
 // curved or rotated faces in world space, including non-uniform scaling.
-function meshDistance({ geometry, matrix, convex }, point, normal) {
+function meshDistance({ geometry, matrix, convex, spin }, point, normal) {
+  if (spin) matrix = _rotatingPart.multiplyMatrices(matrix, _rotation.makeRotationY(spin.time.value * spin.speed));
   const { index, attributes: { position } } = geometry;
   let inside = convex;
   let nearest = Infinity;

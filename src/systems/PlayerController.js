@@ -74,13 +74,13 @@ export class PlayerController {
       emissiveMap: lensMap,
       color: 0x86d9ff,
       emissive: 0x1fb6ff,
-      emissiveIntensity: 2.1,
+      emissiveIntensity: 3.6,
       roughness: 0.16,
     });
     const accentMaterial = new THREE.MeshStandardMaterial({
       color: 0x1b2432,
       emissive: 0x3ccfff,
-      emissiveIntensity: 1.1,
+      emissiveIntensity: 2.65,
       metalness: 0.52,
       roughness: 0.3,
     });
@@ -157,7 +157,7 @@ export class PlayerController {
       emissiveMap: lensMap,
       color: 0xff8ca6,
       emissive: 0xff2a6d,
-      emissiveIntensity: 1.95,
+      emissiveIntensity: 4.9,
       metalness: 0.2,
       roughness: 0.22,
     }));
@@ -202,7 +202,7 @@ export class PlayerController {
     const flameMaterial = new THREE.MeshStandardMaterial({
       color: 0xbff3ff,
       emissive: 0x7ae7ff,
-      emissiveIntensity: 1.6,
+      emissiveIntensity: 2.6,
       transparent: true,
       opacity: 0.85,
     });
@@ -233,9 +233,9 @@ export class PlayerController {
 
     const boostFlameGeometry = new THREE.ConeGeometry(0.7, 3.2, 14);
     const boostFlameMaterial = new THREE.MeshStandardMaterial({
-      color: 0xc8f6ff,
-      emissive: 0x39d7ff,
-      emissiveIntensity: 2.2,
+      color: 0x16476c,
+      emissive: 0x09c6ff,
+      emissiveIntensity: 2.85,
       transparent: true,
       opacity: 0,
     });
@@ -328,6 +328,7 @@ export class PlayerController {
     this.hoverFlames.forEach((flame, index) => {
       const flicker = 0.82 + Math.sin(this.hoverTime * 14 + index * 0.9) * 0.14;
       flame.scale.y = flicker + Math.abs(this.verticalVelocity) * 0.01;
+      flame.material.emissiveIntensity = 2.6 + (flicker - 0.82) * 1.5;
       flame.material.opacity = 0.72 + Math.sin(this.hoverTime * 18 + index) * 0.08;
     });
 
@@ -345,8 +346,9 @@ export class PlayerController {
       flame.scale.y = THREE.MathUtils.damp(flame.scale.y, targetScale * (1.3 + index * 0.08), 10, delta);
       flame.scale.z = THREE.MathUtils.damp(flame.scale.z, targetScale * boostPulse, 10, delta);
       flame.material.opacity = THREE.MathUtils.damp(flame.material.opacity, activeBoost ? 0.92 : 0, 12, delta);
-      flame.material.color.setHex(superBoostVisual ? 0xffd08a : 0xc8f6ff);
-      flame.material.emissive.setHex(superBoostVisual ? 0xff8c2f : 0x39d7ff);
+      flame.material.color.setHex(superBoostVisual ? 0x6c310e : 0x16476c);
+      flame.material.emissive.setHex(superBoostVisual ? 0xff810d : 0x09c6ff);
+      flame.material.emissiveIntensity = (superBoostVisual ? 3.65 : 2.85) * (0.7 + 0.3 * boostPulse);
     });
 
     this.boostGlow.forEach((glow, index) => {

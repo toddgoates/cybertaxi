@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { neonColor } from './Neon.js';
 
 const SUPER_BOOST_PICKUP_OFFSETS = [
   new THREE.Vector3(-90, 0, -150),
@@ -27,14 +28,14 @@ function createSuperBoostPickup(radius) {
 
   const core = new THREE.Mesh(
     new THREE.CylinderGeometry(radius * 0.24, radius * 0.32, 10, 16),
-    new THREE.MeshBasicMaterial({ color: 0xffd07a, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: neonColor(0xffb347, 1.5) }),
   );
   core.position.y = 5;
   group.add(core);
 
   const halo = new THREE.Mesh(
     new THREE.TorusGeometry(radius * 0.66, 0.5, 10, 32),
-    new THREE.MeshBasicMaterial({ color: 0xff9d3d, transparent: true, opacity: 0.74, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: neonColor(0xff9d3d, 2.3), transparent: true, opacity: 0.74 }),
   );
   halo.rotation.x = Math.PI / 2;
   halo.position.y = 3.6;

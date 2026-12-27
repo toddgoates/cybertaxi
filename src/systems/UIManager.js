@@ -125,6 +125,13 @@ export class UIManager {
         <div class="hud__pause-card">
           <div class="hud__pause-title">Paused</div>
           ${reflectionControl}
+          <fieldset class="hud__bloom">
+            <legend>Neon bloom</legend>
+            <label>Intensity <input type="range" name="intensity" min="0" max="0.8" step="0.01"><output></output></label>
+            <label>Threshold <input type="range" name="threshold" min="0.75" max="2" step="0.01"><output></output></label>
+            <label>Radius <input type="range" name="radius" min="0" max="1" step="0.01"><output></output></label>
+            <button class="hud__button" type="button">Reset bloom</button>
+          </fieldset>
           <div class="hud__pause-subtitle">Press Esc to resume</div>
         </div>
       </div>
@@ -181,6 +188,36 @@ export class UIManager {
 
   setMusicToggleHandler(handler) {
     this.fields.musicToggle.addEventListener('click', handler);
+  }
+
+  setBloomControls(defaults, handler) {
+    const panel = this.root.querySelector('.hud__bloom');
+    const settings = { ...defaults };
+    const sliders = panel.querySelectorAll('input');
+    const update = (slider) => {
+      settings[slider.name] = slider.valueAsNumber;
+      slider.nextElementSibling.value = slider.valueAsNumber.toFixed(2);
+    };
+    sliders.forEach((slider) => {
+      const key = `cybertaxi.bloom.${slider.name}`;
+      const saved = window.localStorage.getItem(key);
+      slider.value = saved ?? defaults[slider.name];
+      update(slider);
+      slider.addEventListener('input', () => {
+        update(slider);
+        handler(settings);
+      });
+      slider.addEventListener('change', () => window.localStorage.setItem(key, slider.value));
+    });
+    panel.querySelector('button').addEventListener('click', () => {
+      sliders.forEach((slider) => {
+        window.localStorage.removeItem(`cybertaxi.bloom.${slider.name}`);
+        slider.value = defaults[slider.name];
+        update(slider);
+      });
+      handler(settings);
+    });
+    handler(settings);
   }
 
   setReflectionQualityHandler(handler) {

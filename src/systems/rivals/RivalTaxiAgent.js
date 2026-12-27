@@ -32,7 +32,7 @@ function createRivalMaterials() {
   const warningMaterial = new THREE.MeshStandardMaterial({
     color: 0xff6b00,
     emissive: 0xffaa00,
-    emissiveIntensity: 1.15,
+    emissiveIntensity: 2.9,
   });
   return { bodyMaterial, trimMaterial, glassMaterial, warningMaterial };
 }
@@ -85,7 +85,7 @@ function createEnemyTaxiMesh() {
   const thrusterMaterial = new THREE.MeshStandardMaterial({
     color: 0xfff5bf,
     emissive: 0xffc400,
-    emissiveIntensity: 1.45,
+    emissiveIntensity: 3.45,
     transparent: true,
     opacity: 0.74,
   });

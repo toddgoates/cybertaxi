@@ -400,12 +400,45 @@ canvas {
 
 .hud__pause-card {
   min-width: 220px;
+  max-height: 95vh;
+  overflow-y: auto;
+  pointer-events: auto;
   padding: 20px 28px;
   border-radius: 18px;
   border: 1px solid rgba(123, 229, 255, 0.3);
   background: linear-gradient(180deg, rgba(8, 12, 24, 0.9), rgba(8, 12, 24, 0.72));
   box-shadow: inset 0 0 28px rgba(72, 217, 255, 0.08), 0 0 28px rgba(255, 79, 216, 0.12);
   text-align: center;
+}
+
+.hud__bloom {
+  border: 1px solid rgba(123, 229, 255, 0.24);
+  border-radius: 12px;
+  color: #b8dfff;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  margin: 0 0 16px;
+}
+
+.hud__bloom legend {
+  padding: 0 8px;
+  color: #7be5ff;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.hud__bloom label {
+  display: grid;
+  grid-template-columns: 76px minmax(80px, 160px) 36px;
+  text-align: left;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.hud__bloom input {
+  min-width: 0;
+  accent-color: #58dcff;
 }
 
 .hud__pause-title {

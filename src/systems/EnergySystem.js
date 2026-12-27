@@ -32,7 +32,7 @@ export class EnergySystem {
 
     const beacon = new THREE.Mesh(
       new THREE.CylinderGeometry(radius * 0.22, radius * 0.32, 7, 16),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: color, emissiveIntensity: 1.35 }),
+      new THREE.MeshStandardMaterial({ color: 0x594727, emissive: color, emissiveIntensity: 1.55 }),
     );
     beacon.position.y = 3.8;
     group.add(beacon);

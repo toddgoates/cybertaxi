@@ -190,7 +190,7 @@ export class MissionSystem {
 
     const beacon = new THREE.Mesh(
       new THREE.CylinderGeometry(radius * 0.22, radius * 0.3, 8, 16),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: color, emissiveIntensity: 1.25 }),
+      new THREE.MeshStandardMaterial({ color: 0x394458, emissive: color, emissiveIntensity: 1.9 }),
     );
     beacon.position.y = 4;
     group.add(beacon);

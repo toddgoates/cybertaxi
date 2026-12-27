@@ -10,7 +10,8 @@ export class CityInstances {
     this.metal = new THREE.MeshStandardMaterial({
       ...finishMaps, normalScale: new THREE.Vector2(0.32, 0.32), roughness: 0.56, metalness: 0.72,
     });
-    this.neon = new THREE.MeshBasicMaterial({ toneMapped: false });
+    // Pure light strips use HDR instance colors directly, without a lighting pass.
+    this.neon = new THREE.MeshBasicMaterial();
     this.batches = new Map();
     this.detailMeshes = [];
     this.transform = new THREE.Object3D();
@@ -66,8 +67,9 @@ export function createFacadeMaterial(random, district) {
     for (let col = 0; col < 32; col++) {
       const x = col * 16 + 2;
       const y = row * 16 + gap;
-      const brightness = random() < occupancy ? Math.floor(125 + random() * 130) : 0;
-      ctx.fillStyle = `rgb(${brightness},${brightness},${brightness})`;
+      const brightness = random() < occupancy ? Math.floor(110 + random() * 145) : 0;
+      const temperature = 0.95 + 0.05 * Math.sin(row * 3.1 + col * 1.7);
+      ctx.fillStyle = `rgb(${brightness * temperature},${brightness},${brightness * (1.9 - temperature)})`;
       ctx.fillRect(x, y, industrial ? 14 : 12, 15 - gap);
       ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.fillRect(x, y, 12, random() < 0.25 ? 5 : 1);
@@ -83,7 +85,7 @@ export function createFacadeMaterial(random, district) {
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   const material = new THREE.MeshStandardMaterial({
     ...facadeMaps(industrial ? 'industrial' : corporate ? 'glass' : 'concrete'),
-    metalness: 1, roughness: 1, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.2,
+    metalness: 1, roughness: 1, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.35,
     normalScale: new THREE.Vector2(0.72, 0.72),
   });
   // Sample whole floors at architectural scale rather than stretching the same
@@ -102,8 +104,13 @@ export function createFacadeMaterial(random, district) {
       vEmissiveMapUv = bay / 32.0;
     `);
     // Instance color controls the lights, not the concrete and metal.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>',
-      'totalEmissiveRadiance *= vColor.rgb;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', 'totalEmissiveRadiance *= vColor.rgb;')
+      .replace('#include <emissivemap_fragment>', `
+        // Only the brightest occupied windows contribute a halo.
+        vec3 windowLight = texture2D(emissiveMap, vEmissiveMapUv).rgb;
+        totalEmissiveRadiance *= windowLight * (1.0 + 0.85 * smoothstep(0.67, 1.0, windowLight.g));
+      `);
   };
   return material;
 }
@@ -113,13 +120,13 @@ export function createSignMaterial(time) {
   canvas.width = 256;
   canvas.height = 1024;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#121525';
+  ctx.fillStyle = '#070917';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.textAlign = 'center';
   ctx.font = 'bold italic 62px monospace';
   ctx.lineWidth = 5;
   ctx.shadowColor = '#fff';
-  ctx.shadowBlur = 9;
+  ctx.shadowBlur = 4;
   ctx.strokeStyle = ctx.fillStyle = '#fff';
   ['NOVA', 'K-09', 'ORBIT', '24/7', 'VOLT', 'RAMEN', 'AXIS', 'ECHO'].forEach((word, i) => {
     const y = i * 128;
@@ -129,7 +136,7 @@ export function createSignMaterial(time) {
   });
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshBasicMaterial({ map, toneMapped: false });
+  const material = new THREE.MeshBasicMaterial({ map });
   // Atlas selection and flicker require only a shared time uniform per frame.
   material.onBeforeCompile = (shader) => {
     shader.uniforms.cityTime = time;
@@ -138,7 +145,7 @@ export function createSignMaterial(time) {
       float phase = dot(instanceMatrix[3].xz, vec2(0.73, 1.31));
       vMapUv.y = (uv.y + mod(floor(phase), 8.0)) / 8.0;
       float t = cityTime * (2.4 + 2.8 * fract(phase));
-      vColor.rgb *= 0.91 + 0.09 * sin(t + phase) - 0.26 * step(0.94, sin(2.7 * t + phase));
+      vColor.rgb *= 0.96 + 0.06 * sin(t + phase) - 0.15 * step(0.94, sin(2.7 * t + phase));
     `);
   };
   return material;

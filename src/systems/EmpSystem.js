@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { neonColor } from './Neon.js';
 
 const EMP_PICKUP_OFFSETS = [
   new THREE.Vector3(-140, 0, 90),
@@ -27,14 +28,14 @@ function createEmpPickup(radius) {
 
   const core = new THREE.Mesh(
     new THREE.CylinderGeometry(radius * 0.2, radius * 0.28, 10, 16),
-    new THREE.MeshBasicMaterial({ color: 0x85ff9e, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: neonColor(0x63ff83, 1.5) }),
   );
   core.position.y = 5;
   group.add(core);
 
   const halo = new THREE.Mesh(
     new THREE.TorusGeometry(radius * 0.62, 0.45, 10, 32),
-    new THREE.MeshBasicMaterial({ color: 0x4dff86, transparent: true, opacity: 0.7, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: neonColor(0x4dff86, 2.3), transparent: true, opacity: 0.7 }),
   );
   halo.rotation.x = Math.PI / 2;
   halo.position.y = 3.6;

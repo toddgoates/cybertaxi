@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { GAME_CONFIG } from './config.js';
 import { InputManager } from '../systems/InputManager.js';
 import { PlayerController } from '../systems/PlayerController.js';
 import { CameraController } from '../systems/CameraController.js';
 import { CityGenerator } from '../systems/CityGenerator.js';
 import { PlanarReflections } from '../systems/PlanarReflections.js';
+import { neonColor } from '../systems/Neon.js';
 import { TrafficManager } from '../systems/TrafficManager.js';
 import { MissionSystem } from '../systems/MissionSystem.js';
 import { CollisionSystem } from '../systems/CollisionSystem.js';
@@ -142,7 +144,7 @@ function createNavigatorOfflineRings(blimpAnchors = []) {
     const ring = new THREE.Mesh(
       ringGeometry,
       new THREE.MeshBasicMaterial({
-        color: colors[index].value,
+        color: neonColor(colors[index].value, 2.8),
         transparent: true,
         opacity: 0.36,
         fog: false,
@@ -200,6 +202,13 @@ export class GameApp {
 
     this.input = new InputManager();
     this.ui = new UIManager(this.mount);
+    this.ui.setBloomControls(GAME_CONFIG.bloom, ({ intensity, threshold, radius }) => {
+      this.bloomIntensity = intensity;
+      this.bloomPass.enabled = intensity > 0;
+      this.bloomPass.strength = intensity;
+      this.bloomPass.threshold = threshold;
+      this.bloomPass.radius = radius;
+    });
     this.effects = new EffectsHooks(this.scene);
     this.music = new MusicManager(musicTracks);
     this.introDialogue = new IntroDialogueManager(introDialogue, 300);
@@ -394,13 +403,16 @@ export class GameApp {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
 
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.65,
-      0.45,
-      0.72,
-    );
+    // Keep the scene and bloom in the composer's linear half-float buffers.
+    // Only the final output applies ACES exposure and converts to sRGB.
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight));
+    this.bloomPass.highPassUniforms.smoothWidth.value = 0.25;
+    // Attenuate the widest blur levels so bright signs don't veil the road.
+    this.bloomPass.bloomTintColors[3].setScalar(0.65);
+    this.bloomPass.bloomTintColors[4].setScalar(0.32);
     this.composer.addPass(this.bloomPass);
+    this.outputPass = new OutputPass();
+    this.composer.addPass(this.outputPass);
   }
 
   start() {
@@ -1050,13 +1062,13 @@ export class GameApp {
       const ratio = this.lightningFlashTimer / this.lightningConfig.flashSeconds;
       this.lightningFlash.intensity = this.lightningConfig.flashIntensity * ratio;
       this.renderer.toneMappingExposure = this.baseToneMappingExposure + 0.85 * ratio;
-      this.bloomPass.strength = 0.65 + 0.95 * ratio;
+      this.bloomPass.strength = this.bloomIntensity * (1 + 0.35 * ratio);
       return;
     }
 
     this.lightningFlash.intensity = 0;
     this.renderer.toneMappingExposure = this.baseToneMappingExposure;
-    this.bloomPass.strength = 0.65;
+    this.bloomPass.strength = this.bloomIntensity;
   }
 
   triggerWin() {
@@ -1386,6 +1398,8 @@ export class GameApp {
     this.perfOverlay?.destroy();
     this.reflections.dispose();
     this.cityReflections.dispose();
+    this.bloomPass.dispose();
+    this.outputPass.dispose();
     this.composer.dispose();
     this.renderer.dispose();
   }

@@ -36,12 +36,12 @@ function createTrafficMaterials() {
   const frontLightMaterial = new THREE.MeshStandardMaterial({
     color: 0xb9f1ff,
     emissive: 0x8ae8ff,
-    emissiveIntensity: 1.1,
+    emissiveIntensity: 2.1,
   });
   const rearLightMaterial = new THREE.MeshStandardMaterial({
     color: 0xff8ca0,
     emissive: 0xff5a6b,
-    emissiveIntensity: 0.9,
+    emissiveIntensity: 4.2,
   });
   return { trimMaterial, glassMaterial, frontLightMaterial, rearLightMaterial };
 }

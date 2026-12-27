@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CityInstances, createFacadeMaterial, createSignMaterial } from './CityInstances.js';
 import { finishMaps, streetMaps } from './SurfaceMaps.js';
+import { neonColor } from './Neon.js';
 
 const DISTRICTS = [
   { name: 'Neon Downtown', grid: new THREE.Vector2(-1, -1), palette: [0x12d7ff, 0xff4fd8, 0xb86bff], baseColor: 0x12192b, height: [30, 110], density: 0.92 },
@@ -283,7 +284,7 @@ export class CityGenerator {
 
       const lens = new THREE.Mesh(
         new THREE.CylinderGeometry(1.9, 1.9, 4.8, 18),
-        new THREE.MeshBasicMaterial({ color, toneMapped: false }),
+        new THREE.MeshBasicMaterial({ color: neonColor(color, 1.85) }),
       );
       lens.rotation.z = Math.PI / 2;
       lens.position.x = 5.2;
@@ -425,10 +426,10 @@ export class CityGenerator {
       const hullLength = random.range(42, 56);
       const hullHeight = random.range(11.5, 15.5);
       const hullWidth = random.range(14, 18);
-      const neonColor = GLOBAL_NEON_PALETTE[index % GLOBAL_NEON_PALETTE.length];
-      const neonMaterial = new THREE.MeshBasicMaterial({ color: neonColor, toneMapped: false });
+      const accent = GLOBAL_NEON_PALETTE[index % GLOBAL_NEON_PALETTE.length];
+      const neonMaterial = new THREE.MeshBasicMaterial({ color: neonColor(accent, 1.85) });
       const glowMaterial = new THREE.MeshBasicMaterial({
-        color: neonColor,
+        color: neonColor(accent, 1.65),
         transparent: true,
         opacity: 0.7,
         blending: THREE.AdditiveBlending,
@@ -553,7 +554,7 @@ export class CityGenerator {
   addNeonSign(x, y, z, width, height, yaw, color) {
     const batch = this.instances;
     batch.add(batch.metal, 0x24314a, x, y, z, width + 0.6, height + 0.6, 0.4, yaw);
-    batch.add(this.signMaterial, color, x + Math.sin(yaw) * 0.22, y, z + Math.cos(yaw) * 0.22,
+    batch.add(this.signMaterial, neonColor(color, 2.25), x + Math.sin(yaw) * 0.22, y, z + Math.cos(yaw) * 0.22,
       width, height, 1, yaw, batch.plane);
   }
 
@@ -563,7 +564,7 @@ export class CityGenerator {
     const market = district.name === 'Night Market';
     const tiers = base.height > 85 && random() < (corporate ? 0.62 : 0.35) ? 3
       : base.height > 42 && random() < 0.42 ? 2 : 1;
-    const accent = random.pick(district.palette);
+    const accent = neonColor(random.pick(district.palette), 1.7 + 0.18 * Math.sin(base.height));
     const tint = new THREE.Color(random.pick(district.palette))
       .lerp(new THREE.Color(0xffffff), random.range(0.02, 0.28))
       .multiplyScalar(random.range(0.55, 1.2));

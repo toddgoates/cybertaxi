@@ -1,14 +1,12 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { finishMaps, lensMap, paintMaps } from './SurfaceMaps.js';
+import { buildTaxiBody } from './TaxiBody.js';
+import { neonColor } from './Neon.js';
+
+const idleCore = neonColor(0x44dcff, 2.6);
+const superCore = neonColor(0xff9e3d, 2.6);
 
 function damp(current, target, lambda, dt) {
   return THREE.MathUtils.damp(current, target, lambda, dt);
-}
-
-function createRoundedMesh(width, height, depth, radius, segments, material) {
-  const safeRadius = Math.min(radius, Math.min(width, height, depth) * 0.5 - 0.001);
-  return new THREE.Mesh(new RoundedBoxGeometry(width, height, depth, segments, safeRadius), material);
 }
 
 export class PlayerController {
@@ -38,52 +36,7 @@ export class PlayerController {
     root.add(visual);
     this.visualMesh = visual;
 
-    const bodyMaterial = new THREE.MeshPhysicalMaterial({
-      ...paintMaps,
-      normalScale: new THREE.Vector2(0.48, 0.48),
-      color: 0xd7dbe2,
-      emissive: 0x0f1622,
-      emissiveIntensity: 0.16,
-      metalness: 1,
-      roughness: 0.76,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.12,
-    });
-    const trimMaterial = new THREE.MeshStandardMaterial({
-      ...finishMaps,
-      normalScale: new THREE.Vector2(0.34, 0.34),
-      color: 0x202632,
-      emissive: 0x0b1220,
-      emissiveIntensity: 0.18,
-      metalness: 0.78,
-      roughness: 0.48,
-    });
-    const glassMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0x245577,
-      emissive: 0x2b8fff,
-      emissiveIntensity: 0.12,
-      transparent: true,
-      opacity: 0.88,
-      metalness: 0,
-      ior: 1.52,
-      specularColor: 0xc5eeff,
-      roughness: 0.075,
-    });
-    const lightMaterial = new THREE.MeshStandardMaterial({
-      map: lensMap,
-      emissiveMap: lensMap,
-      color: 0x86d9ff,
-      emissive: 0x1fb6ff,
-      emissiveIntensity: 3.6,
-      roughness: 0.16,
-    });
-    const accentMaterial = new THREE.MeshStandardMaterial({
-      color: 0x1b2432,
-      emissive: 0x3ccfff,
-      emissiveIntensity: 2.65,
-      metalness: 0.52,
-      roughness: 0.3,
-    });
+    this.thrusterCore = buildTaxiBody(visual);
     const glowMaterial = new THREE.MeshBasicMaterial({
       color: 0x46d7ff,
       transparent: true,
@@ -93,111 +46,10 @@ export class PlayerController {
       toneMapped: false,
     });
 
-    const roundedSegments = 2;
-    const chassis = createRoundedMesh(4.2, 0.92, 7.4, 0.09, roundedSegments, bodyMaterial);
-    chassis.position.y = 0.08;
-    visual.add(chassis);
-
-    const nose = createRoundedMesh(3.34, 0.62, 2.3, 0.08, roundedSegments, bodyMaterial);
-    nose.position.set(0, 0.5, -2.78);
-    nose.rotation.x = -0.26;
-    visual.add(nose);
-
-    const hood = createRoundedMesh(3.5, 0.54, 2, 0.07, roundedSegments, bodyMaterial);
-    hood.position.set(0, 0.76, -1.72);
-    hood.rotation.x = -0.08;
-    visual.add(hood);
-
-    const cabin = createRoundedMesh(2.9, 1.02, 3.1, 0.1, roundedSegments, bodyMaterial);
-    cabin.position.set(0, 1.06, -0.08);
-    visual.add(cabin);
-
-    const cockpit = createRoundedMesh(2.55, 0.78, 2.35, 0.08, roundedSegments, glassMaterial);
-    cockpit.position.set(0, 1.34, -0.12);
-    cockpit.rotation.x = -0.06;
-    visual.add(cockpit);
-
-    const windshield = createRoundedMesh(2.28, 0.5, 0.9, 0.06, roundedSegments, glassMaterial);
-    windshield.position.set(0, 1.46, -1.05);
-    windshield.rotation.x = -0.48;
-    visual.add(windshield);
-
-    const rearGlass = createRoundedMesh(2.28, 0.44, 0.84, 0.05, roundedSegments, glassMaterial);
-    rearGlass.position.set(0, 1.36, 1.04);
-    rearGlass.rotation.x = 0.38;
-    visual.add(rearGlass);
-
-    const dorsalFin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.64, 1.45), trimMaterial);
-    dorsalFin.position.set(0, 1.58, 1.48);
-    visual.add(dorsalFin);
-
-    const bumperFront = createRoundedMesh(3.8, 0.42, 0.42, 0.04, roundedSegments, trimMaterial);
-    bumperFront.position.set(0, 0.06, -3.96);
-    visual.add(bumperFront);
-
-    const bumperRear = createRoundedMesh(3.7, 0.42, 0.42, 0.04, roundedSegments, trimMaterial);
-    bumperRear.position.set(0, 0.06, 3.68);
-    visual.add(bumperRear);
-
-    const sideSkirtGeometry = new RoundedBoxGeometry(0.24, 0.42, 6.2, roundedSegments, 0.04);
-    [-2.05, 2.05].forEach((x) => {
-      const skirt = new THREE.Mesh(sideSkirtGeometry, trimMaterial);
-      skirt.position.set(x, -0.12, 0.18);
-      visual.add(skirt);
-    });
-
-    [-1.78, 1.78].forEach((x) => {
-      const lightStrip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 5.7), accentMaterial);
-      lightStrip.position.set(x, 0.26, -0.08);
-      visual.add(lightStrip);
-    });
-
-    const rearLightBar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 0.18), new THREE.MeshStandardMaterial({
-      map: lensMap,
-      emissiveMap: lensMap,
-      color: 0xff8ca6,
-      emissive: 0xff2a6d,
-      emissiveIntensity: 4.9,
-      metalness: 0.2,
-      roughness: 0.22,
-    }));
-    rearLightBar.position.set(0, 0.58, 3.84);
-    visual.add(rearLightBar);
-
-    const frontRunningLight = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.14, 0.18), lightMaterial);
-    frontRunningLight.position.set(0, 0.56, -3.82);
-    visual.add(frontRunningLight);
-
     const underglow = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 5.6), glowMaterial);
     underglow.position.set(0, -0.46, 0.12);
     visual.add(underglow);
     this.underglow = underglow;
-
-    const wheelGeometry = new THREE.CylinderGeometry(0.68, 0.68, 0.5, 18);
-    const wheelMaterial = new THREE.MeshStandardMaterial({
-      ...finishMaps,
-      color: 0x0d1118,
-      emissive: 0x060a10,
-      emissiveIntensity: 0.15,
-      roughness: 1,
-      metalness: 0,
-    });
-    [-1.95, 1.95].forEach((x) => {
-      [-2.55, 2.45].forEach((z) => {
-        const wheel = new THREE.Mesh(wheelGeometry, wheelMaterial);
-        wheel.rotation.z = Math.PI / 2;
-        wheel.position.set(x, -0.18, z);
-        visual.add(wheel);
-      });
-    });
-
-    const roofLightBase = createRoundedMesh(0.9, 0.18, 0.58, 0.03, roundedSegments, trimMaterial);
-    roofLightBase.position.set(0, 1.86, -0.05);
-    visual.add(roofLightBase);
-
-    const roofLight = createRoundedMesh(0.72, 0.26, 0.42, 0.03, roundedSegments, lightMaterial);
-    roofLight.position.set(0, 2.04, -0.05);
-    visual.add(roofLight);
 
     const flameMaterial = new THREE.MeshStandardMaterial({
       color: 0xbff3ff,
@@ -231,8 +83,18 @@ export class PlayerController {
       return glow;
     });
 
-    const boostFlameGeometry = new THREE.ConeGeometry(0.7, 3.2, 14);
+    // Keep the base at the bell as the plume stretches. Fade the outer
+    // end rather than letting a solid cone grow back through the engine deck.
+    const boostFlameGeometry = new THREE.ConeGeometry(0.32, 2.08, 20, 5, true).translate(0, 1.04, 0);
+    const colors = [];
+    const vertices = boostFlameGeometry.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      colors.push(1, 1, 1, 1 - (vertices.getY(i) / 2.08) ** 1.5);
+    }
+    boostFlameGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
     const boostFlameMaterial = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      depthWrite: false,
       color: 0x16476c,
       emissive: 0x09c6ff,
       emissiveIntensity: 2.85,
@@ -241,7 +103,7 @@ export class PlayerController {
     });
     this.boostFlames = [-1.05, 1.05].map((x) => {
       const flame = new THREE.Mesh(boostFlameGeometry, boostFlameMaterial.clone());
-      flame.position.set(x, 0.12, 4.42);
+      flame.position.set(x, 0.12, 4.05);
       flame.rotation.x = Math.PI / 2;
       flame.scale.set(0.7, 0.7, 0.7);
       visual.add(flame);
@@ -339,6 +201,8 @@ export class PlayerController {
     });
 
     const superBoostVisual = this.isSuperBoostReady();
+    this.thrusterCore.emissive.copy(superBoostVisual ? superCore : idleCore);
+    this.thrusterCore.emissiveIntensity = 0.82 + this.getSpeedRatio() * 0.35 + (activeBoost ? 0.6 : 0);
     this.boostFlames.forEach((flame, index) => {
       const boostPulse = activeBoost ? 1 + Math.sin(this.hoverTime * 24 + index * 0.7) * 0.18 : 0.45;
       const targetScale = activeBoost ? (superBoostVisual ? 1.35 : 1.15) : 0.001;

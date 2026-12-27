@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { finishMaps, lensMap, paintMaps } from './SurfaceMaps.js';
 
 function damp(current, target, lambda, dt) {
   return THREE.MathUtils.damp(current, target, lambda, dt);
@@ -37,40 +38,49 @@ export class PlayerController {
     root.add(visual);
     this.visualMesh = visual;
 
-    const bodyMaterial = new THREE.MeshStandardMaterial({
+    const bodyMaterial = new THREE.MeshPhysicalMaterial({
+      ...paintMaps,
+      normalScale: new THREE.Vector2(0.48, 0.48),
       color: 0xd7dbe2,
       emissive: 0x0f1622,
       emissiveIntensity: 0.16,
-      metalness: 0.32,
-      roughness: 0.42,
+      metalness: 1,
+      roughness: 0.76,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.12,
     });
     const trimMaterial = new THREE.MeshStandardMaterial({
+      ...finishMaps,
+      normalScale: new THREE.Vector2(0.34, 0.34),
       color: 0x202632,
       emissive: 0x0b1220,
       emissiveIntensity: 0.18,
-      metalness: 0.45,
-      roughness: 0.36,
+      metalness: 0.78,
+      roughness: 0.48,
     });
-    const glassMaterial = new THREE.MeshStandardMaterial({
-      color: 0x9fdcff,
+    const glassMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x245577,
       emissive: 0x2b8fff,
-      emissiveIntensity: 0.4,
+      emissiveIntensity: 0.12,
       transparent: true,
-      opacity: 0.72,
-      metalness: 0.12,
-      roughness: 0.2,
+      opacity: 0.88,
+      metalness: 0,
+      ior: 1.52,
+      specularColor: 0xc5eeff,
+      roughness: 0.075,
     });
     const lightMaterial = new THREE.MeshStandardMaterial({
+      map: lensMap,
+      emissiveMap: lensMap,
       color: 0x86d9ff,
       emissive: 0x1fb6ff,
-      emissiveIntensity: 1.4,
-      transparent: true,
-      opacity: 0.95,
+      emissiveIntensity: 2.1,
+      roughness: 0.16,
     });
     const accentMaterial = new THREE.MeshStandardMaterial({
       color: 0x1b2432,
       emissive: 0x3ccfff,
-      emissiveIntensity: 0.7,
+      emissiveIntensity: 1.1,
       metalness: 0.52,
       roughness: 0.3,
     });
@@ -143,9 +153,11 @@ export class PlayerController {
     });
 
     const rearLightBar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 0.18), new THREE.MeshStandardMaterial({
+      map: lensMap,
+      emissiveMap: lensMap,
       color: 0xff8ca6,
       emissive: 0xff2a6d,
-      emissiveIntensity: 1.4,
+      emissiveIntensity: 1.95,
       metalness: 0.2,
       roughness: 0.22,
     }));
@@ -163,11 +175,12 @@ export class PlayerController {
 
     const wheelGeometry = new THREE.CylinderGeometry(0.68, 0.68, 0.5, 18);
     const wheelMaterial = new THREE.MeshStandardMaterial({
+      ...finishMaps,
       color: 0x0d1118,
       emissive: 0x060a10,
       emissiveIntensity: 0.15,
-      roughness: 0.82,
-      metalness: 0.18,
+      roughness: 1,
+      metalness: 0,
     });
     [-1.95, 1.95].forEach((x) => {
       [-2.55, 2.45].forEach((z) => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { facadeMaps, finishMaps } from './SurfaceMaps.js';
 
 // Keep batches local so Three can frustum-cull blocks behind the camera.
 export class CityInstances {
@@ -6,7 +7,9 @@ export class CityInstances {
     this.box = new THREE.BoxGeometry();
     this.cylinder = new THREE.CylinderGeometry(0.46, 0.5, 1, 10);
     this.plane = new THREE.PlaneGeometry();
-    this.metal = new THREE.MeshStandardMaterial({ roughness: 0.58, metalness: 0.28 });
+    this.metal = new THREE.MeshStandardMaterial({
+      ...finishMaps, normalScale: new THREE.Vector2(0.32, 0.32), roughness: 0.56, metalness: 0.72,
+    });
     this.neon = new THREE.MeshBasicMaterial({ toneMapped: false });
     this.batches = new Map();
     this.detailMeshes = [];
@@ -53,29 +56,36 @@ export function createFacadeMaterial(random, district) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#23293b';
+  ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, 512, 512);
   const industrial = district.name === 'Industrial Sector';
   const corporate = district.name === 'Corporate Spires';
   for (let row = 0; row < 32; row++) {
     const occupancy = random() < 0.14 ? 0.08 : 0.38 + random() * 0.54;
-    const gap = industrial ? 7 : corporate ? 2 : 2 + Math.floor(random() * 3);
+    const gap = industrial ? 7 : corporate ? 2 : 4;
     for (let col = 0; col < 32; col++) {
       const x = col * 16 + 2;
       const y = row * 16 + gap;
-      const brightness = random() < occupancy ? Math.floor(125 + random() * 130) : 20;
+      const brightness = random() < occupancy ? Math.floor(125 + random() * 130) : 0;
       ctx.fillStyle = `rgb(${brightness},${brightness},${brightness})`;
       ctx.fillRect(x, y, industrial ? 14 : 12, 15 - gap);
       ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.fillRect(x, y, 12, random() < 0.25 ? 5 : 1);
       if (col % 4 === 0) ctx.fillRect(x - 2, row * 16, 2, 16);
-      if (corporate) ctx.fillRect(x + 5, y, 1, 15 - gap);
+      if (corporate) {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(x + 5, y, 1, 15 - gap);
+      }
     }
   }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
-  const material = new THREE.MeshBasicMaterial({ map });
+  const material = new THREE.MeshStandardMaterial({
+    ...facadeMaps(industrial ? 'industrial' : corporate ? 'glass' : 'concrete'),
+    metalness: 1, roughness: 1, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.2,
+    normalScale: new THREE.Vector2(0.72, 0.72),
+  });
   // Sample whole floors at architectural scale rather than stretching the same
   // grid over a short podium and a 170-unit spire. Roofs sample solid cladding.
   material.onBeforeCompile = (shader) => {
@@ -86,8 +96,14 @@ export function createFacadeMaterial(random, district) {
       float span = abs(normal.x) > 0.5 ? size.z : size.x;
       vec2 cells = max(vec2(1.0), floor(vec2(span / pitch, size.y / 3.1)));
       vec2 offset = floor(instanceMatrix[3].xz + normal.xz * 7.0);
-      vMapUv = abs(normal.y) > 0.5 ? vec2(0.002) : (uv * cells + offset) / 32.0;
+      // Four structural bays repeat under a larger 32-bay occupancy mask.
+      vec2 bay = abs(normal.y) > 0.5 ? vec2(0.03125, 0.84375) : uv * cells + offset;
+      vMapUv = vNormalMapUv = vRoughnessMapUv = vMetalnessMapUv = bay / 4.0;
+      vEmissiveMapUv = bay / 32.0;
     `);
+    // Instance color controls the lights, not the concrete and metal.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>',
+      'totalEmissiveRadiance *= vColor.rgb;');
   };
   return material;
 }

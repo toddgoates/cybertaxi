@@ -1,16 +1,17 @@
 import * as THREE from 'three';
+import { finishMaps } from '../SurfaceMaps.js';
 import { arrive, avoidStaticColliders, combine, pursue, seek, separation, steer } from './SteeringBehaviors.js';
 
 const ENEMY_BODY_COLOR = 0xffd54a;
 const ENEMY_EMISSIVE = 0xffc400;
 
-function createEnemyTaxiMesh() {
-  const group = new THREE.Group();
+function createRivalMaterials() {
   const bodyMaterial = new THREE.MeshStandardMaterial({
+    ...finishMaps, normalScale: new THREE.Vector2(0.15, 0.15),
     color: ENEMY_BODY_COLOR,
     emissive: ENEMY_EMISSIVE,
     emissiveIntensity: 0.38,
-    metalness: 0.28,
+    metalness: 0.46,
     roughness: 0.34,
   });
   const trimMaterial = new THREE.MeshStandardMaterial({
@@ -21,9 +22,10 @@ function createEnemyTaxiMesh() {
     roughness: 0.45,
   });
   const glassMaterial = new THREE.MeshStandardMaterial({
-    color: 0xfff1a6,
+    color: 0x856526,
     emissive: 0xffc400,
-    emissiveIntensity: 0.58,
+    emissiveIntensity: 0.22,
+    roughness: 0.1,
     transparent: true,
     opacity: 0.88,
   });
@@ -32,6 +34,13 @@ function createEnemyTaxiMesh() {
     emissive: 0xffaa00,
     emissiveIntensity: 1.15,
   });
+  return { bodyMaterial, trimMaterial, glassMaterial, warningMaterial };
+}
+
+const { bodyMaterial, trimMaterial, glassMaterial, warningMaterial } = createRivalMaterials();
+
+function createEnemyTaxiMesh() {
+  const group = new THREE.Group();
 
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.95, 7.6), bodyMaterial);
   chassis.position.y = 0.18;

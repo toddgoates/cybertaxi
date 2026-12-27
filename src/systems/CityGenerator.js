@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CityInstances, createFacadeMaterial, createSignMaterial } from './CityInstances.js';
+import { finishMaps, streetMaps } from './SurfaceMaps.js';
 
 const DISTRICTS = [
   { name: 'Neon Downtown', grid: new THREE.Vector2(-1, -1), palette: [0x12d7ff, 0xff4fd8, 0xb86bff], baseColor: 0x12192b, height: [30, 110], density: 0.92 },
@@ -374,6 +375,7 @@ export class CityGenerator {
   addSkyBlimps(colliders, blimpAnchors = []) {
     const random = createSeededRandom((this.config.citySeed ?? 0) + 40000);
     const hullMaterial = new THREE.MeshStandardMaterial({
+      ...finishMaps, normalScale: new THREE.Vector2(0.24, 0.24),
       color: 0x2a3140,
       emissive: 0x0b1324,
       emissiveIntensity: 0.32,
@@ -388,6 +390,7 @@ export class CityGenerator {
       roughness: 0.62,
     });
     const finMaterial = new THREE.MeshStandardMaterial({
+      ...finishMaps, normalScale: new THREE.Vector2(0.4, 0.4),
       color: 0x1e2637,
       emissive: 0x0a1020,
       emissiveIntensity: 0.24,
@@ -517,7 +520,10 @@ export class CityGenerator {
     const span = this.config.districtSpacing * 2;
     map.repeat.setScalar(span / step);
     map.offset.setScalar((1 - span / step) / 2);
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(span, span), new THREE.MeshBasicMaterial({ map }));
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(span, span), new THREE.MeshStandardMaterial({
+      ...streetMaps(span / step), map, roughness: 0.92, metalness: 0,
+      emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.48,
+    }));
     road.rotation.x = -Math.PI / 2;
     road.position.set(center.x, 0.15, center.y);
     this.scene.add(road);

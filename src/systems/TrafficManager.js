@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishMaps } from './SurfaceMaps.js';
 
 const TRAFFIC_COLORS = [0xff5a6b, 0x44a6ff, 0x63ff83, 0xb86bff, 0xf3f7ff];
 
@@ -14,28 +15,21 @@ function offsetWaypoints(waypoints, heightOffset) {
   return waypoints.map((waypoint) => waypoint.clone().setY(waypoint.y + heightOffset));
 }
 
-function createVehicleMesh(color, emissiveIntensity = 0.7, scale = 1) {
-  const group = new THREE.Group();
-  const bodyMaterial = new THREE.MeshStandardMaterial({
-    color: 0x171d2b,
-    emissive: color,
-    emissiveIntensity,
-    metalness: 0.22,
-    roughness: 0.34,
-  });
+const bodyMaterials = new Map();
+
+function createTrafficMaterials() {
   const trimMaterial = new THREE.MeshStandardMaterial({
     color: 0x0d121b,
     emissive: 0x05080d,
     emissiveIntensity: 0.18,
-    metalness: 0.28,
-    roughness: 0.6,
+    metalness: 0.65,
+    roughness: 0.46,
   });
   const glassMaterial = new THREE.MeshStandardMaterial({
-    color: 0x9ad8ff,
+    color: 0x315a76,
     emissive: 0x67caff,
-    emissiveIntensity: 0.65,
-    metalness: 0.08,
-    roughness: 0.16,
+    emissiveIntensity: 0.2,
+    roughness: 0.1,
     transparent: true,
     opacity: 0.9,
   });
@@ -49,6 +43,22 @@ function createVehicleMesh(color, emissiveIntensity = 0.7, scale = 1) {
     emissive: 0xff5a6b,
     emissiveIntensity: 0.9,
   });
+  return { trimMaterial, glassMaterial, frontLightMaterial, rearLightMaterial };
+}
+
+const { trimMaterial, glassMaterial, frontLightMaterial, rearLightMaterial } = createTrafficMaterials();
+
+function createVehicleMesh(color, emissiveIntensity = 0.7, scale = 1) {
+  const group = new THREE.Group();
+  const key = `${color}:${emissiveIntensity}`;
+  if (!bodyMaterials.has(key)) {
+    bodyMaterials.set(key, new THREE.MeshStandardMaterial({
+      ...finishMaps, normalScale: new THREE.Vector2(0.12, 0.12),
+      color, emissive: color, emissiveIntensity: emissiveIntensity * 0.52,
+      metalness: 0.42, roughness: 0.36,
+    }));
+  }
+  const bodyMaterial = bodyMaterials.get(key);
 
   const chassis = new THREE.Mesh(
     new THREE.BoxGeometry(2.35 * scale, 0.7 * scale, 5.4 * scale),

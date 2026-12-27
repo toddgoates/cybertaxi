@@ -276,6 +276,7 @@ export class GameApp {
 
     this.city = new CityGenerator(this.scene, GAME_CONFIG);
     this.worldData = this.city.build();
+    this.captureCityReflections();
     this.extractionMarker = createExtractionMarker();
     this.scene.add(this.extractionMarker);
     this.navigatorOfflineRings = createNavigatorOfflineRings(this.worldData.blimpAnchors);
@@ -368,6 +369,22 @@ export class GameApp {
 
     const ambient = new THREE.AmbientLight(0x8e6cff, 0.58);
     this.scene.add(ambient);
+
+    const moon = new THREE.DirectionalLight(0xb6cdff, 0.85);
+    moon.position.set(-4, 7, 3);
+    this.scene.add(moon);
+  }
+
+  captureCityReflections() {
+    // Capture once before adding vehicles or mission markers. PMREM supplies
+    // progressively blurrier reflections for rougher materials.
+    const generator = new THREE.PMREMGenerator(this.renderer);
+    this.cityReflections = generator.fromScene(this.scene, 0, 0.5, GAME_CONFIG.worldSize, {
+      size: 128, position: this.worldData.spawnPoint,
+    });
+    generator.dispose();
+    this.scene.environment = this.cityReflections.texture;
+    this.scene.environmentIntensity = 1.45;
   }
 
   setupPostProcessing() {
@@ -1363,6 +1380,7 @@ export class GameApp {
     this.navigatorOfflineStaticAudio.pause();
     this.navigatorOfflineStaticAudio.src = '';
     this.perfOverlay?.destroy();
+    this.cityReflections.dispose();
     this.composer.dispose();
     this.renderer.dispose();
   }

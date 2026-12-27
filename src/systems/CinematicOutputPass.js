@@ -4,7 +4,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 // (including lightning), and final display conversion in the same draw.
 const gradingShader = `
   uniform float gradeExposure, gradeContrast, gradeSaturation;
-  uniform float gradeTemperature, gradeIntensity, gradeStorm;
+  uniform float gradeTemperature, gradeIntensity, gradeStorm, districtWarmth;
   uniform bool compareOriginal;
 
   vec3 cinematicToneMapping(vec3 source) {
@@ -19,7 +19,7 @@ const gradingShader = `
     // Pivot contrast at middle gray. Limit the slope in the toe and shoulder.
     float stops = clamp(log2((luma + 0.02) / 0.20), -2.0, 1.5);
     rgb *= exp2(stops * (gradeContrast - 1.0));
-    float warmth = gradeTemperature - 0.18 * gradeStorm;
+    float warmth = gradeTemperature + districtWarmth - 0.18 * gradeStorm;
     rgb *= exp2(vec3(0.32, 0.035, -0.30) * warmth * (1.0 - 0.65 * highlight));
 
     // Indigo shadows with a small violet lift for detail in dark metal.
@@ -68,6 +68,7 @@ export class CinematicOutputPass extends OutputPass {
       gradeTemperature: { value: 0 },
       gradeIntensity: { value: 0 },
       gradeStorm: { value: 0 },
+      districtWarmth: { value: 0 },
       compareOriginal: { value: false },
     });
     this.material.fragmentShader = this.material.fragmentShader

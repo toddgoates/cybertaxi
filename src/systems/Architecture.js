@@ -1,20 +1,6 @@
 import * as THREE from 'three';
 import { neonColor } from './Neon.js';
 
-const STYLES = {
-  'Neon Downtown': ['stepped', 'round', 'tapered', 'fork', 'cantilever', 'hex'],
-  'Industrial Sector': ['stepped', 'hex', 'round', 'cantilever', 'fork', 'cantilever'],
-  'Corporate Spires': ['round', 'tapered', 'hex', 'fork', 'stepped', 'tapered'],
-  'Night Market': ['stepped', 'cantilever', 'round', 'fork', 'cantilever', 'hex'],
-};
-
-const LANDMARKS = {
-  'Neon Downtown': 'gate',
-  'Industrial Sector': 'reactor',
-  'Corporate Spires': 'spire',
-  'Night Market': 'pagoda',
-};
-
 // Reserve the entire vertical projection of the traffic loops, including
 // their closing segments. Traffic uses several altitude offsets per route.
 export function planArchitecture(lots, paths, reserved, blimps) {
@@ -40,7 +26,7 @@ export function planArchitecture(lots, paths, reserved, blimps) {
     const score = lot.height * Math.min(width, depth);
     if (score > (landmarks.get(lot.district)?.score ?? 0)) landmarks.set(lot.district, { lot, score });
   }
-  for (const { lot } of landmarks.values()) lot.landmark = LANDMARKS[lot.district];
+  for (const { lot } of landmarks.values()) lot.landmark = lot.profile.architecture.landmark;
 
   const bridges = [];
   for (const lot of byCell.values()) {
@@ -91,7 +77,7 @@ export function towerSections(batch, lot, accent, trim) {
   const width = base.width * (restricted && !reserved ? 0.8 : 1);
   const depth = base.depth * (restricted && !reserved ? 0.8 : 1);
   const height = base.height * (reserved || bridgeY || landmark ? 1 : random.range(0.78, 1));
-  const style = reserved ? 'station' : landmark || random.pick(STYLES[lot.district]);
+  const style = reserved ? 'station' : landmark || random.pick(lot.profile.architecture.styles);
   const sections = [];
   function section(bottom, top, w, d, geometry = batch.box, dx = 0, dz = 0) {
     sections.push({ x: x + dx, z: z + dz, width: w, depth: d, bottom, top, geometry });

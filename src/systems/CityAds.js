@@ -41,31 +41,41 @@ function campaignAtlas() {
   return texture;
 }
 
-function screen(map, time, hologram) {
+function screen(map, time, hologram, signs) {
+  const rows = signs.brands.map(name => {
+    const index = CAMPAIGNS.findIndex(campaign => campaign.name === name);
+    if (index < 0) throw new Error(`Unknown campaign: ${name}`);
+    // CanvasTexture uploads with the first campaign at the top.
+    return CAMPAIGNS.length - index - 1;
+  });
   const material = new THREE.MeshBasicMaterial({
     map, transparent: hologram, depthWrite: !hologram,
     side: hologram ? THREE.DoubleSide : THREE.FrontSide,
     blending: hologram ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
   material.forceSinglePass = true;
-  material.defines = { AD_ROWS: `${CAMPAIGNS.length}.0` };
+  material.userData.citySign = !hologram;
+  material.defines = { AD_ROWS: `${CAMPAIGNS.length}.0`, PLAYLIST_SIZE: rows.length };
+  material.defines[`SIGN_${signs.style.toUpperCase()}`] = 1;
   if (hologram) material.defines.PROJECTION = 1;
   material.onBeforeCompile = shader => {
     shader.uniforms.cityTime = time;
-    shader.vertexShader = `uniform float cityTime; varying vec4 ad;\n${shader.vertexShader}`
+    shader.uniforms.adSpeed = { value: signs.speed };
+    shader.uniforms.playlist = { value: new Float32Array(rows) };
+    shader.vertexShader = `uniform float cityTime, adSpeed; varying vec4 ad;\n${shader.vertexShader}`
       .replace('#include <color_vertex>', `
         #include <color_vertex>
         float seed = fract(dot(instanceMatrix[3].xyz, vec3(0.731, 0.157, 0.413)));
-        float clock = cityTime * (0.78 + 0.42 * fract(seed * 57.0)) + seed * 91.0;
+        float clock = cityTime * adSpeed * (0.78 + 0.42 * fract(seed * 57.0)) + seed * 91.0;
         float large = step(14.0, length(instanceMatrix[0].xyz));
         ad = vec4(seed, clock, large, 0.0);
         // Large boards alternate campaigns behind a short horizontal wipe.
         float cycle = clock / 15.0;
-        ad.w = floor(seed * AD_ROWS) + large * floor(cycle);
+        ad.w = floor(seed * float(PLAYLIST_SIZE)) + large * floor(cycle);
         float dip = smoothstep(0.96, 1.0, sin(clock * 0.56)) * sin(clock * 12.0);
         vColor.rgb *= 0.91 + 0.07 * sin(clock * 1.45) + 0.075 * dip;
       `);
-    shader.fragmentShader = `varying vec4 ad;\n${shader.fragmentShader}`
+    shader.fragmentShader = `uniform float playlist[PLAYLIST_SIZE]; varying vec4 ad;\n${shader.fragmentShader}`
       .replace('#include <map_fragment>', `
         vec2 p = vMapUv;
         #ifdef PROJECTION
@@ -79,7 +89,8 @@ function screen(map, time, hologram) {
         if (p.y < 0.31 && (ad.z > 0.5 || ad.x < 0.44)) {
           sampleUv.x = fract(p.x + ad.y * 0.093);
         }
-        sampleUv.y = (mod(row, AD_ROWS) + clamp(p.y, 0.023, 0.977)) / AD_ROWS;
+        float slot = playlist[int(mod(row, float(PLAYLIST_SIZE)))];
+        sampleUv.y = (slot + clamp(p.y, 0.023, 0.977)) / AD_ROWS;
         // Ignore the discontinuities at the ticker wrap and slide boundary.
         vec2 scale = vec2(1.0, 1.0 / AD_ROWS);
         float ink = textureGrad(map, sampleUv, dFdx(p) * scale, dFdy(p) * scale).r;
@@ -87,6 +98,14 @@ function screen(map, time, hologram) {
         float block = floor(p.x * 15.0);
         float chase = 1.0 - smoothstep(0.0, 0.26, fract(ad.y * 0.24 - block / 15.0));
         float trim = step(p.y, 0.026) * step(0.16, fract(p.x * 15.0)) * (0.11 + 0.44 * chase);
+        #ifdef SIGN_HAZARD
+          trim = step(min(p.y, 1.0 - p.y), 0.055) * step(0.5, fract(14.0 * p.x + 7.0 * p.y)) * 0.48;
+        #elif defined(SIGN_MINIMAL)
+          trim = 0.28 * step(min(p.x, 1.0 - p.x), 0.012);
+        #elif defined(SIGN_FESTIVAL)
+          vec2 bulb = vec2(fract(18.0 * p.x) - 0.5, (min(p.y, 1.0 - p.y) - 0.04) * 9.0);
+          trim = (1.0 - smoothstep(0.21, 0.32, length(bulb))) * (0.38 + 0.46 * chase);
+        #endif
         diffuseColor.rgb *= 0.009 + ink * (0.73 + 0.23 * sweep) + trim;
         #ifdef PROJECTION
           float lines = sin(p.y * 245.0 - ad.y * 2.0) * (1.0 - smoothstep(0.004, 0.02, fwidth(p.y)));
@@ -131,7 +150,11 @@ function directionStrip(time) {
   return material;
 }
 
-export function createCityAds(time) {
+export function createCityAds(time, districts) {
   const atlas = campaignAtlas();
-  return { sign: screen(atlas, time, false), hologram: screen(atlas, time, true), guide: directionStrip(time) };
+  const screens = new Map(districts.map(({ name, signs }) => [name, {
+    sign: screen(atlas, time, false, signs),
+    hologram: screen(atlas, time, true, signs),
+  }]));
+  return { screens, guide: directionStrip(time) };
 }

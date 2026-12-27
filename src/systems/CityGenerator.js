@@ -5,59 +5,10 @@ import { finishMaps, streetMaps } from './SurfaceMaps.js';
 import { neonColor } from './Neon.js';
 import { addBridge, planArchitecture, towerSections } from './Architecture.js';
 import { createSeededRandom } from './SeededRandom.js';
-
-const DISTRICTS = [
-  { name: 'Neon Downtown', grid: new THREE.Vector2(-1, -1), palette: [0x12d7ff, 0xff4fd8, 0xb86bff], baseColor: 0x12192b, height: [30, 110], density: 0.92 },
-  { name: 'Industrial Sector', grid: new THREE.Vector2(1, -1), palette: [0xffc857, 0xff7a59, 0xff5e47], baseColor: 0x1b1718, height: [16, 70], density: 0.78 },
-  { name: 'Corporate Spires', grid: new THREE.Vector2(-1, 1), palette: [0x7c8dff, 0x7bfff8, 0xf3fbff], baseColor: 0x141d30, height: [60, 170], density: 0.88 },
-  { name: 'Night Market', grid: new THREE.Vector2(1, 1), palette: [0xffef5a, 0xff4fd8, 0x63ff83], baseColor: 0x1d1524, height: [18, 82], density: 0.84 },
-];
-
-const GLOBAL_NEON_PALETTE = [0x12d7ff, 0xff4fd8, 0xb86bff, 0xffef5a];
-
-const DISTRICT_SKY_TINTS = {
-  'Neon Downtown': ['#05101c', '#20103c', '#632367'],
-  'Industrial Sector': ['#0b0d15', '#281624', '#6a2d1b'],
-  'Corporate Spires': ['#06111f', '#102347', '#234c7b'],
-  'Night Market': ['#100817', '#311343', '#5d2463'],
-};
+import { DistrictEnvironment } from './DistrictEnvironment.js';
 
 function randRange(min, max) {
   return min + Math.random() * (max - min);
-}
-
-function createSkyTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
-  canvas.height = 512;
-  const context = canvas.getContext('2d');
-  const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
-  gradient.addColorStop(0, '#050814');
-  gradient.addColorStop(0.35, '#140d2c');
-  gradient.addColorStop(0.68, '#29134b');
-  gradient.addColorStop(1, '#5d1d66');
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  const horizonGlow = context.createLinearGradient(0, canvas.height * 0.56, 0, canvas.height);
-  horizonGlow.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  horizonGlow.addColorStop(0.6, 'rgba(43, 124, 255, 0.16)');
-  horizonGlow.addColorStop(1, 'rgba(255, 79, 216, 0.28)');
-  context.fillStyle = horizonGlow;
-  context.fillRect(0, canvas.height * 0.56, canvas.width, canvas.height * 0.44);
-
-  Object.values(DISTRICT_SKY_TINTS).forEach(([top, mid, glow], index) => {
-    const band = context.createLinearGradient(0, canvas.height * (0.38 + index * 0.04), 0, canvas.height);
-    band.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    band.addColorStop(0.55, `${mid}22`);
-    band.addColorStop(1, `${glow}33`);
-    context.fillStyle = band;
-    context.fillRect(0, canvas.height * (0.38 + index * 0.04), canvas.width, canvas.height);
-  });
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
 }
 
 // The sky shells surround the whole city, including views where part of
@@ -73,10 +24,10 @@ export class CityGenerator {
   constructor(scene, config) {
     this.scene = scene;
     this.config = config;
-    this.skyTexture = createSkyTexture();
+    this.environment = new DistrictEnvironment(config);
     this.neonTime = { value: 0 };
     this.instances = new CityInstances(this.neonTime);
-    this.ads = createCityAds(this.neonTime);
+    this.ads = createCityAds(this.neonTime, config.districts);
     this.skySearchlights = [];
     this.shaftDensity = { value: 1 };
     this.shafts = [];
@@ -97,10 +48,10 @@ export class CityGenerator {
     this.addGround();
     this.addRain();
 
-    DISTRICTS.forEach((district, index) => {
+    this.config.districts.forEach(district => {
       const center = new THREE.Vector2(district.grid.x * districtSpacing, district.grid.y * districtSpacing);
       districtAnchors.push({ name: district.name, position: new THREE.Vector3(center.x, 18, center.y) });
-      const seed = (this.config.citySeed ?? 0) + index * 10000;
+      const seed = (this.config.citySeed ?? 0) + district.seedOffset;
       this.addDistrict(district, center, flightPaths, stationCandidates, seed);
     });
 
@@ -146,9 +97,19 @@ export class CityGenerator {
   addSky() {
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(this.config.worldSize * 0.58, 32, 20),
-      new THREE.MeshBasicMaterial({ map: this.skyTexture, side: THREE.BackSide, fog: false, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false }),
     );
-    sky.material.onBeforeCompile = projectSky;
+    sky.material.onBeforeCompile = shader => {
+      projectSky(shader);
+      shader.uniforms.zenith = { value: this.environment.zenith };
+      shader.uniforms.horizon = { value: this.environment.horizon };
+      shader.vertexShader = `varying float elevation;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        elevation = normalize(position - cameraPosition).y;
+      `);
+      shader.fragmentShader = `uniform vec3 zenith, horizon; varying float elevation;\n${shader.fragmentShader}`
+        .replace('#include <color_fragment>', 'diffuseColor.rgb = mix(horizon, zenith, smoothstep(-0.15, 0.68, elevation));');
+    };
     this.scene.add(sky);
 
     const horizonGlow = new THREE.Mesh(
@@ -164,6 +125,7 @@ export class CityGenerator {
       }),
     );
     horizonGlow.position.y = 110;
+    horizonGlow.material.color = this.environment.glow;
     horizonGlow.material.onBeforeCompile = (shader) => {
       projectSky(shader);
       shader.vertexShader = `varying float horizonFade;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
@@ -465,7 +427,8 @@ export class CityGenerator {
       const hullLength = random.range(42, 56);
       const hullHeight = random.range(11.5, 15.5);
       const hullWidth = random.range(14, 18);
-      const accent = GLOBAL_NEON_PALETTE[index % GLOBAL_NEON_PALETTE.length];
+      const { palette } = this.getDistrictProfile(position);
+      const accent = palette[index % palette.length];
       const neonMaterial = new THREE.MeshBasicMaterial({ color: neonColor(accent, 1.85) });
       const glowMaterial = new THREE.MeshBasicMaterial({
         color: neonColor(accent, 1.65),
@@ -606,23 +569,22 @@ export class CityGenerator {
     }
   }
 
-  addNeonSign(x, y, z, width, height, yaw, color) {
+  addNeonSign(district, x, y, z, width, height, yaw, color) {
     const batch = this.instances;
     batch.add(batch.metal, 0x24314a, x, y, z, width + 0.6, height + 0.6, 0.4, yaw);
-    batch.add(this.ads.sign, neonColor(color, 2.25), x + Math.sin(yaw) * 0.22, y, z + Math.cos(yaw) * 0.22,
+    batch.add(this.ads.screens.get(district.name).sign, neonColor(color, 2.25), x + Math.sin(yaw) * 0.22, y, z + Math.cos(yaw) * 0.22,
       width, height, 1, yaw, batch.plane);
   }
 
   addTieredTower(lot) {
     const { profile: district, facade, random, base } = lot;
     const batch = this.instances;
-    const corporate = district.name === 'Corporate Spires';
-    const market = district.name === 'Night Market';
+    const { architecture, signs } = district;
     const accent = neonColor(random.pick(district.palette), 1.7 + 0.18 * Math.sin(base.height));
-    const tint = new THREE.Color(random.pick(district.palette))
+    const tint = new THREE.Color(random.pick(district.windows))
       .lerp(new THREE.Color(0xffffff), random.range(0.02, 0.28))
       .multiplyScalar(random.range(0.55, 1.2));
-    const trim = new THREE.Color(district.baseColor).multiplyScalar(random.range(2, 5));
+    const trim = new THREE.Color(district.surface.trim).multiplyScalar(random.range(2, 5));
     const side = Math.floor(random() * 4);
     const sections = towerSections(batch, lot, accent, trim);
     for (const { x, z, width, depth, bottom, top, geometry } of sections) {
@@ -637,7 +599,7 @@ export class CityGenerator {
       batch.add(facade, tint, x, mid, z, width, height, depth, 0, geometry);
       band(batch.metal, trim, top - 0.42, 0.86, 0.3);
       if (random() < 0.65 || lot.landmark) band(batch.neon, accent, top - 0.95, 0.2, 0.22);
-      const balconies = !lot.restricted && !lot.reserved && !lot.landmark && random() < (market ? 0.68 : 0.22);
+      const balconies = !lot.restricted && !lot.reserved && !lot.landmark && random() < architecture.balconies;
       const floors = Math.floor(height / (balconies ? random.range(7, 12) : random.range(18, 35)));
       for (let i = 1; i <= floors; i++) {
         const y = bottom + height * i / (floors + 1);
@@ -667,19 +629,19 @@ export class CityGenerator {
         const ribX = wallX + Math.cos(yaw) * offset;
         const ribZ = wallZ - Math.sin(yaw) * offset;
         batch.add(batch.metal, trim, ribX, mid, ribZ, 0.85, height, 0.38, yaw);
-        if (corporate || random() < 0.45) {
+        if (random() < architecture.ribs) {
           batch.add(batch.neon, accent, ribX + Math.sin(yaw) * 0.2, mid, ribZ + Math.cos(yaw) * 0.2,
             0.28, height * random.range(0.52, 0.94), 0.08, yaw);
         }
       }
-      if (height > 12 && random() < (market ? 0.94 : 0.56)) {
+      if (height > 12 && random() < signs.chance) {
         const signWidth = span * (curved ? 0.4 : random.range(0.46, 0.72));
         const offset = random.range(-0.05, 0.05) * span;
-        this.addNeonSign(wallX + Math.sin(yaw) * 0.23 + Math.cos(yaw) * offset,
+        this.addNeonSign(district, wallX + Math.sin(yaw) * 0.23 + Math.cos(yaw) * offset,
           bottom + height * random.range(0.32, 0.72),
           wallZ + Math.cos(yaw) * 0.23 - Math.sin(yaw) * offset,
           signWidth, Math.min(height * 0.42, signWidth * random.range(0.38, 0.62)), yaw,
-          random.pick(random() < 0.8 ? district.palette : GLOBAL_NEON_PALETTE));
+          random.pick(district.palette));
       }
 
     }
@@ -700,21 +662,20 @@ export class CityGenerator {
     // independent stream so adding campaigns never rerolls physical props.
     if (restricted || landmark || width < 9 || height > 84) return;
     const random = createSeededRandom(Math.floor(x * 853 + z * 179));
-    if (random() > (district.name === 'Night Market' ? 0.19 : 0.09)) return;
+    if (random() > district.signs.holograms) return;
     const span = Math.min(width * 1.12, 19);
     const yaw = random.pick([0, Math.PI / 2]);
     const color = random.pick(district.palette);
-    batch.decorate(this.ads.hologram, neonColor(color, 2.2), x, height + 6 + span * 0.25, z,
+    batch.decorate(this.ads.screens.get(district.name).hologram, neonColor(color, 2.2), x, height + 6 + span * 0.25, z,
       span, span * 0.5, 1, yaw, batch.plane);
   }
 
   addRooftopProps({ x, z, width, depth, height, accent, district, random }) {
     const batch = this.instances;
     const steel = random.pick([0x36445c, 0x506079, 0x273247]);
-    const industrial = district.name === 'Industrial Sector';
-    const corporate = district.name === 'Corporate Spires';
+    const equipment = district.roof;
     const yaw = random.range(-0.25, 0.25);
-    const cap = random.range(0.6, corporate ? 2 : 1.4);
+    const cap = random.range(0.6, 1.4);
     batch.add(batch.metal, steel, x, height + cap / 2, z, width * 0.74, cap, depth * 0.74);
     const roof = height + cap;
     const size = Math.min(width, depth) * random.range(0.13, 0.21);
@@ -722,7 +683,7 @@ export class CityGenerator {
     for (let i = 0; i < count; i++) {
       const px = x + (i - (count - 1) / 2) * width * 0.23;
       const pz = z + depth * 0.17;
-      const tank = random() < (industrial ? 0.8 : 0.18);
+      const tank = random() < equipment.tanks;
       const h = tank ? random.range(1.8, 3.5) : random.range(0.5, 1.5);
       const shape = tank ? batch.cylinder : batch.box;
       batch.add(batch.metal, steel, px, roof + h / 2, pz, size, h, size, yaw, shape);
@@ -736,18 +697,55 @@ export class CityGenerator {
         }
       }
     }
-    if (width > 7 && depth > 7 && random() < 0.22) {
+    if (width > 7 && depth > 7 && random() < equipment.dishes) {
       const diameter = Math.min(4.6, width * 0.34, depth * 0.34);
       const facing = random.range(-Math.PI, Math.PI);
       const pz = z - depth * 0.17;
       batch.add(batch.metal, steel, x, roof + 0.8, pz, 0.46, 1.6, 0.46);
       batch.add(batch.dishMetal, 0x96abc4, x, roof + 1.8, pz, diameter, diameter, diameter, facing, batch.dish);
-    } else if (height > 46 && random() < (corporate ? 0.55 : 0.3)) {
-      const mast = random.range(4, corporate ? 14 : 9);
+    } else if (height > 46 && random() < equipment.masts) {
+      const mast = random.range(4, equipment.mastHeight);
       const px = x + width * random.range(-0.26, 0.26);
       const pz = z - depth * 0.19;
       batch.add(batch.metal, steel, px, roof + mast / 2, pz, 0.38, mast, 0.38, yaw);
       batch.add(batch.neon, height > 80 ? neonColor(0xff3446, 1.5) : accent, px, roof + mast, pz, 0.56, 0.8, 0.56, yaw);
+    }
+    if (width < 6 || depth < 6 || random() >= equipment.chance) return;
+    // Roof signatures stay inside the footprint and share the structure's
+    // collider. The caller excludes landing pads and protected corridors.
+    if (equipment.feature === 'stacks') {
+      for (const side of [-1, 1]) {
+        const px = x + side * width * 0.32;
+        const pz = z - depth * 0.28;
+        const rise = random.range(6, 13);
+        const bore = Math.min(width, depth) * 0.17;
+        batch.add(batch.metal, steel, px, roof + rise / 2, pz, bore, rise, bore, 0, batch.cylinder);
+        for (const offset of [0.4, 1.35]) {
+          batch.add(batch.neon, accent, px, roof + rise - offset, pz, bore, 0.28, bore, 0, batch.round);
+        }
+      }
+    } else if (equipment.feature === 'fins') {
+      for (const side of [-1, 1]) {
+        const px = x + side * width * 0.41;
+        const rise = height * (0.064 + 0.018 * side);
+        batch.add(batch.metal, steel, px, height + rise / 2, z, 0.52, rise, depth * 0.55);
+        batch.add(batch.neon, accent, px, height + rise, z, 0.56, 0.23, depth * 0.56);
+      }
+    } else if (equipment.feature === 'lanterns') {
+      const pz = z + depth * 0.41;
+      for (const side of [-1, 1]) batch.add(batch.metal, steel, x + side * width * 0.39, height + 1.6, pz, 0.16, 3.2, 0.16);
+      batch.add(batch.metal, steel, x, height + 3.2, pz, width * 0.87, 0.19, 0.24);
+      for (let i = -2; i <= 2; i++) {
+        batch.add(batch.neon, neonColor(random.pick(district.palette), 1.3),
+          x + width * 0.15 * i, height + 2.46, pz, 0.68, 1.3, 0.68, 0, batch.round);
+      }
+    } else if (equipment.feature === 'broadcast') {
+      const diameter = Math.min(width, depth) * 0.42;
+      batch.add(batch.metal, steel, x, roof + 2.5, z, 0.65, 5, 0.65);
+      for (let i = 0; i < 3; i++) {
+        const size = diameter * (1 - 0.23 * i);
+        batch.add(batch.neon, accent, x, roof + 3.6 + i * 0.7, z, size, 0.14, size, 0, batch.round);
+      }
     }
   }
 
@@ -761,12 +759,12 @@ export class CityGenerator {
         const across = limit + random.range(95, 225);
         const x = district.grid.x * (alongX ? along : across);
         const z = district.grid.y * (alongX ? across : along);
-        const height = random.range(48, 155) + 85 * Math.max(0, Math.sin(i * 0.55));
+        const height = random.range(...district.height) * 1.35 + 68 * Math.max(0, Math.sin(i * 0.55));
         const yaw = random.range(-0.4, 0.4);
         const width = random.range(20, 42);
         const depth = random.range(20, 42);
-        const tint = new THREE.Color(random.pick(district.palette)).multiplyScalar(0.42);
-        const shape = yaw < -0.14 ? this.instances.tapered : yaw > 0.14 ? this.instances.hex : this.instances.box;
+        const tint = new THREE.Color(random.pick(district.windows)).multiplyScalar(0.42);
+        const shape = this.instances[random.pick(district.architecture.backdrop)];
         this.instances.add(facade, tint, x, height / 2, z, width, height, depth, yaw, shape);
         if (height > 145) {
           const cap = random.range(12, 45);
@@ -820,7 +818,6 @@ export class CityGenerator {
       }
     }
 
-    const billboardPalette = [...district.palette, 0xffffff, 0x7c8dff, 0xff7a59, 0x63ff83];
     const billboardSpots = [
       new THREE.Vector3(center.x - boulevard * 1.1, 22, center.y - perimeter * 0.68),
       new THREE.Vector3(center.x + boulevard * 1.08, 24, center.y + perimeter * 0.62),
@@ -834,14 +831,14 @@ export class CityGenerator {
       const angle = side * Math.PI / 2;
       const x = center.x + step * (0.55 * Math.cos(angle) + 2 * Math.sin(angle));
       const z = center.y + step * (2 * Math.cos(angle) - 0.55 * Math.sin(angle));
-      this.instances.decorate(this.ads.hologram, neonColor(district.palette[side % 3], 2.05),
+      this.instances.decorate(this.ads.screens.get(district.name).hologram, neonColor(district.palette[side % district.palette.length], 2.05),
         x, 32 + side * 3, z, 16, 7.5, 1, angle - 0.66, this.instances.plane);
     }
     billboardSpots.forEach((spot) => {
       const width = random.range(20, 34);
       const height = random.range(8, 14);
       const yaw = Math.atan2(center.x - spot.x, center.y - spot.z);
-      this.addNeonSign(spot.x, spot.y, spot.z, width, height, yaw, random.pick(billboardPalette));
+      this.addNeonSign(district, spot.x, spot.y, spot.z, width, height, yaw, random.pick(district.palette));
       for (const offset of [-width * 0.32, width * 0.32]) {
         this.instances.add(this.instances.metal, 0x222e43, spot.x + Math.cos(yaw) * offset - Math.sin(yaw) * 0.68,
           spot.y / 2, spot.z - Math.sin(yaw) * offset - Math.cos(yaw) * 0.68, 1.1, spot.y, 1.1, yaw);
@@ -876,7 +873,7 @@ export class CityGenerator {
   }
 
   selectEnergyStations(candidates) {
-    const byDistrict = DISTRICTS.map((district) => {
+    const byDistrict = this.config.districts.map((district) => {
       const districtCandidates = candidates
         .filter((candidate) => candidate.district === district.name)
         .sort((a, b) => b.height - a.height);
@@ -898,10 +895,14 @@ export class CityGenerator {
   }
 
   getDistrictName(position) {
+    return this.getDistrictProfile(position).name;
+  }
+
+  getDistrictProfile(position) {
     const districtSpacing = this.config.districtSpacing;
-    let closest = DISTRICTS[0];
+    let closest = this.config.districts[0];
     let bestDistance = Infinity;
-    DISTRICTS.forEach((district) => {
+    this.config.districts.forEach((district) => {
       const centerX = district.grid.x * districtSpacing;
       const centerZ = district.grid.y * districtSpacing;
       const dx = position.x - centerX;
@@ -912,7 +913,7 @@ export class CityGenerator {
         closest = district;
       }
     });
-    return closest.name;
+    return closest;
   }
 
   update(delta, playerPosition = null) {

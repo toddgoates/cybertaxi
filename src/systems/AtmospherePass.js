@@ -20,7 +20,7 @@ function bakeHaze(city, span) {
   const position = new THREE.Vector3();
   city.scene.traverse((mesh) => {
     if (!mesh.isInstancedMesh) return;
-    const sign = mesh.material === city.ads.sign;
+    const sign = mesh.material.userData.citySign;
     if (!sign && mesh.material !== city.instances.neon) return;
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, transform);
@@ -59,7 +59,7 @@ const fragmentShader = `
   uniform mat4 inverseProjection, cameraWorld;
   uniform float density, elapsed, storm, flash;
   uniform int samples;
-  uniform vec3 fieldScale;
+  uniform vec3 fieldScale, districtHaze;
   varying vec2 vUv;
 
   void main() {
@@ -95,7 +95,7 @@ const fragmentShader = `
       float air = 0.13 + low * 0.68 + mist * (0.32 * low + layer * 0.9 + cloud * 1.2);
       float weight = air * (1.0 - smoothstep(280.0, 540.0, p.y));
       opticalDepth += weight;
-      light += weight * (mix(vec3(0.085, 0.097, 0.24), vec3(0.052, 0.12, 0.21), low)
+      light += weight * (mix(vec3(0.085, 0.097, 0.24), districtHaze, 0.52 + 0.48 * low)
         + neon * vec3(0.62, 0.48, 0.64));
     }
     vec3 scatter = light / max(opticalDepth, 0.001);
@@ -116,6 +116,7 @@ export class AtmospherePass extends ShaderPass {
       inverseProjection: { value: camera.projectionMatrixInverse },
       cameraWorld: { value: camera.matrixWorld },
       haze: { value: bakeHaze(city, span) },
+      districtHaze: { value: city.environment.haze },
       fieldScale: { value: new THREE.Vector3(1 / span, 1 / CEILING, 1 / span) },
       samples: { value: 3 }, density: { value: 1 }, elapsed: { value: 0 },
       storm: { value: 0 }, flash: { value: 0 },
@@ -142,7 +143,7 @@ export class AtmospherePass extends ShaderPass {
 
   configure({ density, quality }) {
     this.uniforms.samples.value = SAMPLES[quality];
-    this.uniforms.density.value = density;
+    this.density = density;
     this.enabled = density > 0 && quality !== 'off';
     this.update(0, false, this.uniforms.flash.value);
   }
@@ -153,8 +154,10 @@ export class AtmospherePass extends ShaderPass {
     u.storm.value = THREE.MathUtils.damp(u.storm.value, stormActive ? 1 : 0, 0.55, delta);
     u.flash.value = flash;
     const weather = u.storm.value * (1 + 0.09 * Math.sin(u.elapsed.value * 0.73));
-    const density = u.density.value;
-    this.fog.density = this.baseDensity * (this.enabled ? 0.82 : 1)
+    const { environment } = this.city;
+    const density = this.density;
+    u.density.value = density * environment.hazeStrength;
+    this.fog.density = this.baseDensity * environment.density * (this.enabled ? 0.82 : 1)
       * Math.sqrt(density) * (1 + weather * 0.12);
     this.city.setShaftDensity(this.enabled ? density * (1 + weather * 0.28 + flash * 0.32) : 0);
   }

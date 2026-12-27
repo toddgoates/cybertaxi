@@ -191,11 +191,12 @@ export function createFacadeMaterial(random, district, time) {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, 512, 512);
-  const industrial = district.name === 'Industrial Sector';
-  const corporate = district.name === 'Corporate Spires';
+  const { surface } = district;
+  const industrial = surface.type === 'industrial';
+  const glass = surface.type === 'glass';
   for (let row = 0; row < 32; row++) {
     const occupancy = random() < 0.14 ? 0.08 : 0.38 + random() * 0.54;
-    const gap = industrial ? 7 : corporate ? 2 : 4;
+    const gap = industrial ? 7 : glass ? 2 : 4;
     for (let col = 0; col < 32; col++) {
       const x = col * 16 + 2;
       const y = row * 16 + gap;
@@ -206,7 +207,7 @@ export function createFacadeMaterial(random, district, time) {
       ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.fillRect(x, y, 12, random() < 0.25 ? 5 : 1);
       if (col % 4 === 0) ctx.fillRect(x - 2, row * 16, 2, 16);
-      if (corporate) {
+      if (glass) {
         ctx.fillStyle = '#000';
         ctx.fillRect(x + 5, y, 1, 15 - gap);
       }
@@ -216,15 +217,17 @@ export function createFacadeMaterial(random, district, time) {
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = map.wrapT = THREE.RepeatWrapping;
   const material = new THREE.MeshStandardMaterial({
-    ...facadeMaps(industrial ? 'industrial' : corporate ? 'glass' : 'concrete'),
-    metalness: 1, roughness: 1, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.35,
+    ...facadeMaps(surface.type), color: surface.tint,
+    metalness: surface.metalness, roughness: surface.roughness,
+    emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.35,
     normalScale: new THREE.Vector2(0.72, 0.72),
   });
   // Sample whole floors at architectural scale rather than stretching the same
   // grid over a short podium and a 170-unit spire. Roofs sample solid cladding.
   material.onBeforeCompile = (shader) => {
     shader.uniforms.cityTime = time;
-    shader.vertexShader = `attribute float wrapFacade;
+    shader.uniforms.bayScale = { value: new THREE.Vector2(...surface.bays) };
+    shader.vertexShader = `attribute float wrapFacade; uniform vec2 bayScale;
       varying float panelStyle;
       ${shader.vertexShader}`.replace('#include <uv_vertex>', `
       #include <uv_vertex>
@@ -236,7 +239,7 @@ export function createFacadeMaterial(random, district, time) {
       // the normal would shear the window rows around curved walls.
       span = mix(span, 1.57 * (size.x + size.z), wrapFacade);
       float floorHeight = mix(2.55, 4.3, fract(panelStyle * 7.0));
-      vec2 cells = max(vec2(1.0), floor(vec2(span / pitch, size.y / floorHeight)));
+      vec2 cells = max(vec2(1.0), floor(vec2(span / pitch, size.y / floorHeight) / bayScale));
       vec2 offset = floor(instanceMatrix[3].xz + (1.0 - wrapFacade) * normal.xz * 7.0);
       // Four structural bays repeat under a larger 32-bay occupancy mask.
       vec2 bay = abs(normal.y) > 0.5 ? vec2(0.03125, 0.84375) : uv * cells + offset;

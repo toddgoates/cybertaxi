@@ -288,6 +288,7 @@ export class GameApp {
 
     this.city = new CityGenerator(this.scene, GAME_CONFIG);
     this.worldData = this.city.build();
+    this.updateDistrictEnvironment(this.worldData.spawnPoint);
     this.captureCityReflections();
     this.atmosphere = new AtmospherePass(this.camera, this.city, this.composer);
     this.composer.insertPass(this.atmosphere, 1);
@@ -383,15 +384,23 @@ export class GameApp {
   }
 
   setupLights() {
-    const hemi = new THREE.HemisphereLight(0x7fd7ff, 0x1b1022, 1.45);
-    this.scene.add(hemi);
-
-    const ambient = new THREE.AmbientLight(0x8e6cff, 0.58);
-    this.scene.add(ambient);
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x1b1022, 1.45);
+    this.ambient = new THREE.AmbientLight(0xffffff, 0.58);
+    this.scene.add(this.hemi, this.ambient);
 
     const moon = new THREE.DirectionalLight(0xb6cdff, 0.85);
     moon.position.set(-4, 7, 3);
     this.scene.add(moon);
+  }
+
+  updateDistrictEnvironment(position) {
+    const environment = this.city.environment;
+    environment.update(position);
+    this.scene.fog.color.copy(environment.fog);
+    this.hemi.color.copy(environment.skyLight);
+    this.ambient.color.copy(environment.fill);
+    this.scene.environmentIntensity = environment.reflections;
+    this.outputPass.uniforms.districtWarmth.value = environment.warmth;
   }
 
   captureCityReflections() {
@@ -403,7 +412,6 @@ export class GameApp {
     });
     generator.dispose();
     this.scene.environment = this.cityReflections.texture;
-    this.scene.environmentIntensity = 1.45;
   }
 
   setupPostProcessing() {
@@ -1225,6 +1233,7 @@ export class GameApp {
       this.city.update(delta, this.player.mesh.position);
       this.player.update(delta, this.energy.getDriveState());
       this.enforceCityLimits();
+      this.updateDistrictEnvironment(this.player.mesh.position);
       this.updateExtractionMarker(delta);
       this.traffic.update(delta, this.player.mesh.position);
       this.energy.update(delta, this.player);

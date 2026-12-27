@@ -1,4 +1,8 @@
+import { DISTRICTS } from './districts.js';
+
 export const GAME_CONFIG = {
+  districts: DISTRICTS,
+  districtBlendWidth: 240,
   worldSize: 3600,
   citySeed: 7319,
   bloom: { intensity: 0.36, threshold: 1.05, radius: 0.22 },

@@ -3,12 +3,6 @@ import { trafficLanes } from './TrafficLanes.js';
 import { fleetBatch, fleetMaterial } from './TrafficFleet.js';
 import { createSeededRandom } from './SeededRandom.js';
 
-const profiles = {
-  'Neon Downtown': { spacing: 44, types: ['commuter', 'commuter', 'taxi', 'taxi', 'transport', 'drone'] },
-  'Industrial Sector': { spacing: 70, types: ['transport', 'transport', 'transport', 'drone', 'commuter'] },
-  'Corporate Spires': { spacing: 54, types: ['commuter', 'commuter', 'commuter', 'taxi', 'drone'] },
-  'Night Market': { spacing: 49, types: ['taxi', 'drone', 'drone', 'transport', 'commuter'] },
-};
 const paints = [0xff496e, 0x479bff, 0xe4eeff, 0x9556ff, 0x36d8be, 0xff7043, 0x617493];
 const levels = { off: 0, low: 1, medium: 2, high: 3 };
 const range = 680;
@@ -16,8 +10,7 @@ const transform = new THREE.Object3D();
 const direction = new THREE.Vector3();
 const nearest = new THREE.Vector3();
 
-function populate(lane, random) {
-  const profile = profiles[lane.district];
+function populate(lane, random, profile) {
   const count = lane.delivery ? 2 : 3 * Math.max(1, Math.round(lane.length / (3 * profile.spacing)));
   const interval = lane.duration / count;
   const start = random() * lane.duration;
@@ -62,9 +55,10 @@ export class AmbientTraffic {
     this.activeCount = 0;
     this.lanes = trafficLanes(world, config);
     const random = createSeededRandom(config.citySeed + 50000);
+    const profiles = new Map(config.districts.map(d => [d.name, d.traffic]));
     const capacities = { commuter: 0, transport: 0, taxi: 0, drone: 0, distant: 0 };
     for (const lane of this.lanes) {
-      lane.cars = populate(lane, random);
+      lane.cars = populate(lane, random, profiles.get(lane.district));
       for (const car of lane.cars) capacities[car.type]++;
       capacities.distant += lane.cars.length;
     }

@@ -3,6 +3,14 @@ export const GAME_CONFIG = {
   citySeed: 7319,
   bloom: { intensity: 0.36, threshold: 1.05, radius: 0.22 },
   atmosphere: { density: 1, quality: 'medium' },
+  grading: {
+    mode: 'cinematic',
+    exposure: 0.05, // EV relative to the renderer's base exposure
+    contrast: 1.08,
+    saturation: 1.06,
+    temperature: -0.08,
+    intensity: 0.85,
+  },
   districtSize: 1120,
   districtSpacing: 520,
   hoverFloor: 8,

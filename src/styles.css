@@ -403,7 +403,7 @@ canvas {
   max-height: 95vh;
   overflow-y: auto;
   pointer-events: auto;
-  padding: 20px 28px;
+  padding: 16px 24px;
   border-radius: 18px;
   border: 1px solid rgba(123, 229, 255, 0.3);
   background: linear-gradient(180deg, rgba(8, 12, 24, 0.9), rgba(8, 12, 24, 0.72));
@@ -412,16 +412,22 @@ canvas {
 }
 
 .hud__graphics {
+  padding: 0 14px;
   border: 1px solid rgba(123, 229, 255, 0.24);
   border-radius: 12px;
   color: #b8dfff;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  margin: 0 0 16px;
+  margin: 0 0 10px;
 }
 
-.hud__graphics legend {
-  padding: 0 8px;
+.hud__graphics[open] {
+  padding-bottom: 14px;
+}
+
+.hud__graphics summary {
+  padding: 10px 0;
+  cursor: pointer;
   color: #7be5ff;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -429,11 +435,11 @@ canvas {
 
 .hud__graphics label {
   display: grid;
-  grid-template-columns: 76px minmax(80px, 160px) 36px;
+  grid-template-columns: 92px minmax(60px, 160px) 40px;
   text-align: left;
   align-items: center;
   gap: 8px;
-  margin: 10px 0;
+  margin: 8px 0;
 }
 
 .hud__graphics select {

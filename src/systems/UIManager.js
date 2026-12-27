@@ -125,8 +125,24 @@ export class UIManager {
         <div class="hud__pause-card">
           <div class="hud__pause-title">Paused</div>
           ${reflectionControl}
-          <fieldset class="hud__graphics" data-settings="atmosphere">
-            <legend>Atmosphere</legend>
+          <details class="hud__graphics" name="graphics" data-settings="grading" open>
+            <summary>Color grading</summary>
+            <label>Look
+              <select class="hud__button" name="mode">
+                <option value="cinematic">Cinematic</option>
+                <option value="original">Original (off)</option>
+              </select>
+            </label>
+            <label>Exposure (EV) <input type="range" name="exposure" min="-0.75" max="0.75" step="0.05"><output></output></label>
+            <label>Contrast <input type="range" name="contrast" min="0.8" max="1.25" step="0.01"><output></output></label>
+            <label>Saturation <input type="range" name="saturation" min="0.6" max="1.3" step="0.01"><output></output></label>
+            <label>Temperature <input type="range" name="temperature" min="-1" max="1" step="0.01"><output></output></label>
+            <label>Intensity <input type="range" name="intensity" min="0" max="1" step="0.01"><output></output></label>
+            <p>Hold G to compare with the original.</p>
+            <button class="hud__button" type="button">Reset grading</button>
+          </details>
+          <details class="hud__graphics" name="graphics" data-settings="atmosphere">
+            <summary>Atmosphere</summary>
             <label>Density <input type="range" name="density" min="0" max="1.5" step="0.05"><output></output></label>
             <label>Volumetrics
               <select class="hud__button" name="quality">
@@ -136,14 +152,14 @@ export class UIManager {
               </select>
             </label>
             <button class="hud__button" type="button">Reset atmosphere</button>
-          </fieldset>
-          <fieldset class="hud__graphics" data-settings="bloom">
-            <legend>Neon bloom</legend>
+          </details>
+          <details class="hud__graphics" name="graphics" data-settings="bloom">
+            <summary>Neon bloom</summary>
             <label>Intensity <input type="range" name="intensity" min="0" max="0.8" step="0.01"><output></output></label>
             <label>Threshold <input type="range" name="threshold" min="0.75" max="2" step="0.01"><output></output></label>
             <label>Radius <input type="range" name="radius" min="0" max="1" step="0.01"><output></output></label>
             <button class="hud__button" type="button">Reset bloom</button>
-          </fieldset>
+          </details>
           <div class="hud__pause-subtitle">Press Esc to resume</div>
         </div>
       </div>

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { CinematicOutputPass } from '../systems/CinematicOutputPass.js';
 import { GAME_CONFIG } from './config.js';
 import { InputManager } from '../systems/InputManager.js';
 import { PlayerController } from '../systems/PlayerController.js';
@@ -203,6 +203,7 @@ export class GameApp {
 
     this.input = new InputManager();
     this.ui = new UIManager(this.mount);
+    this.ui.setGraphicsControls('grading', GAME_CONFIG.grading, (settings) => this.outputPass.configure(settings));
     this.ui.setGraphicsControls('bloom', GAME_CONFIG.bloom, ({ intensity, threshold, radius }) => {
       this.bloomIntensity = intensity;
       this.bloomPass.enabled = intensity > 0;
@@ -415,7 +416,7 @@ export class GameApp {
     this.bloomPass.bloomTintColors[3].setScalar(0.65);
     this.bloomPass.bloomTintColors[4].setScalar(0.32);
     this.composer.addPass(this.bloomPass);
-    this.outputPass = new OutputPass();
+    this.outputPass = new CinematicOutputPass();
     this.composer.addPass(this.outputPass);
   }
 
@@ -1355,6 +1356,7 @@ export class GameApp {
     }
 
     if (!this.paused) this.reflections.update(this.renderer, performance.now());
+    this.outputPass.update(this.atmosphere.uniforms.storm.value, this.input.isDown('compareGrade'));
     this.composer.render();
   };
 

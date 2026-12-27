@@ -15,6 +15,7 @@ export class InputManager {
       emp: ['KeyL'],
       superBoost: ['KeyP'],
       pause: ['Escape'],
+      compareGrade: ['KeyG'],
     };
 
     this.handleKeyDown = (event) => {

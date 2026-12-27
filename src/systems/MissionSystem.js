@@ -171,13 +171,13 @@ export class MissionSystem {
   }
 
   findOverlappingPickupCollider(position, clearance) {
-    return this.worldData.colliders.find((collider) => {
-      if (collider.type !== 'building') return false;
-      return position.x > collider.min.x - clearance
-        && position.x < collider.max.x + clearance
-        && position.z > collider.min.z - clearance
-        && position.z < collider.max.z + clearance;
-    }) ?? null;
+    for (const collider of this.worldData.colliders) {
+      if (collider.type !== 'building') continue;
+      const plot = collider.plot ?? collider;
+      if (position.x > plot.min.x - clearance && position.x < plot.max.x + clearance
+        && position.z > plot.min.z - clearance && position.z < plot.max.z + clearance) return plot;
+    }
+    return null;
   }
 
   createZone(color, radius) {

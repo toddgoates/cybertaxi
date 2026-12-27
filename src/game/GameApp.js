@@ -978,12 +978,13 @@ export class GameApp {
       const collider = this.worldData.colliders[i];
       if (collider.type !== 'building') continue;
 
-      const x = THREE.MathUtils.clamp(playerPosition.x, collider.min.x, collider.max.x);
-      const z = THREE.MathUtils.clamp(playerPosition.z, collider.min.z, collider.max.z);
+      const plot = collider.plot ?? collider;
+      const x = THREE.MathUtils.clamp(playerPosition.x, plot.min.x, plot.max.x);
+      const z = THREE.MathUtils.clamp(playerPosition.z, plot.min.z, plot.max.z);
       const dx = playerPosition.x - x;
       const dz = playerPosition.z - z;
       if (dx * dx + dz * dz > radiusSquared) continue;
-      nearbyRoofHeight = Math.max(nearbyRoofHeight, collider.max.y);
+      nearbyRoofHeight = Math.max(nearbyRoofHeight, plot.max.y);
     }
 
     let exposure = 0;

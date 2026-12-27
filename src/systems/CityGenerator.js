@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CityInstances, createFacadeMaterial, createSignMaterial } from './CityInstances.js';
 import { finishMaps, streetMaps } from './SurfaceMaps.js';
 import { neonColor } from './Neon.js';
+import { addBridge, planArchitecture, towerSections } from './Architecture.js';
 
 const DISTRICTS = [
   { name: 'Neon Downtown', grid: new THREE.Vector2(-1, -1), palette: [0x12d7ff, 0xff4fd8, 0xb86bff], baseColor: 0x12192b, height: [30, 110], density: 0.92 },
@@ -109,11 +110,10 @@ export class CityGenerator {
       const center = new THREE.Vector2(district.grid.x * districtSpacing, district.grid.y * districtSpacing);
       districtAnchors.push({ name: district.name, position: new THREE.Vector3(center.x, 18, center.y) });
       const seed = (this.config.citySeed ?? 0) + index * 10000;
-      this.addDistrict(district, center, colliders, flightPaths, stationCandidates, seed);
+      this.addDistrict(district, center, flightPaths, stationCandidates, seed);
     });
 
     const energyStationCandidates = this.selectEnergyStations(stationCandidates);
-    this.addLandingPads(energyStationCandidates);
     const energyStations = energyStationCandidates.map((station, index) => ({
       name: `Energy Station ${index + 1}`,
       position: station.position,
@@ -121,14 +121,23 @@ export class CityGenerator {
 
     const searchlights = this.selectSearchlightAnchors(stationCandidates, energyStationCandidates);
     const reserved = [...energyStations.map((station) => station.position), ...searchlights];
-    for (const candidate of stationCandidates) {
-      if (!reserved.some((position) => position.equals(candidate.position))) {
-        this.addRooftopProps(candidate.roof);
-      }
+    const blimpColliders = [];
+    this.addSkyBlimps(blimpColliders, blimpAnchors);
+    const bridges = planArchitecture(stationCandidates, flightPaths, reserved, blimpAnchors);
+    for (const lot of stationCandidates) {
+      const collider = this.instances.structure('building', lot.plot, () => {
+        lot.roof = this.addTieredTower(lot);
+        if (!lot.reserved && !lot.restricted && !lot.landmark) this.addRooftopProps(lot.roof);
+      });
+      colliders.push(collider);
     }
+    for (const bridge of bridges) {
+      colliders.push(this.instances.structure('bridge', null, () => addBridge(this.instances, bridge)));
+    }
+    colliders.push(...blimpColliders);
+    this.addLandingPads(energyStationCandidates);
     this.instances.flush(this.scene);
     this.addSkySearchlights(searchlights);
-    this.addSkyBlimps(colliders, blimpAnchors);
 
     return {
       blimpAnchors,
@@ -600,44 +609,57 @@ export class CityGenerator {
       width, height, 1, yaw, batch.plane);
   }
 
-  addTieredTower(district, facade, random, base) {
+  addTieredTower(lot) {
+    const { profile: district, facade, random, base } = lot;
     const batch = this.instances;
     const corporate = district.name === 'Corporate Spires';
     const market = district.name === 'Night Market';
-    const tiers = base.height > 85 && random() < (corporate ? 0.62 : 0.35) ? 3
-      : base.height > 42 && random() < 0.42 ? 2 : 1;
     const accent = neonColor(random.pick(district.palette), 1.7 + 0.18 * Math.sin(base.height));
     const tint = new THREE.Color(random.pick(district.palette))
       .lerp(new THREE.Color(0xffffff), random.range(0.02, 0.28))
       .multiplyScalar(random.range(0.55, 1.2));
     const trim = new THREE.Color(district.baseColor).multiplyScalar(random.range(2, 5));
     const side = Math.floor(random() * 4);
-    let { x, z, width, depth } = base;
-    let bottom = 0;
-
-    for (let tier = 0; tier < tiers; tier++) {
-      const top = tier === tiers - 1 ? base.height
-        : base.height * ((tier + 1) / tiers + random.range(-0.04, 0.12));
+    const sections = towerSections(batch, lot, accent, trim);
+    for (const { x, z, width, depth, bottom, top, geometry } of sections) {
       const height = top - bottom;
       const mid = bottom + height / 2;
-      batch.add(facade, tint, x, mid, z, width, height, depth);
-      batch.add(batch.metal, trim, x, top - 0.42, z, width + 0.24, 0.86, depth + 0.24);
-      if (random() < 0.65) {
-        batch.add(batch.neon, accent, x, top - 0.95, z, width + 0.14, 0.2, depth + 0.14);
-      }
-      const floors = Math.floor(height / random.range(18, 35));
+      const taper = geometry === batch.tapered ? 0.46 : 0;
+      const bandShape = taper ? batch.box : geometry;
+      const band = (material, color, y, thickness, lip) => {
+        const scale = 1 - taper * (y - bottom) / height;
+        batch.add(material, color, x, y, z, width * scale + lip, thickness, depth * scale + lip, 0, bandShape);
+      };
+      batch.add(facade, tint, x, mid, z, width, height, depth, 0, geometry);
+      band(batch.metal, trim, top - 0.42, 0.86, 0.3);
+      if (random() < 0.65 || lot.landmark) band(batch.neon, accent, top - 0.95, 0.2, 0.22);
+      const balconies = !lot.restricted && !lot.reserved && !lot.landmark && random() < (market ? 0.68 : 0.22);
+      const floors = Math.floor(height / (balconies ? random.range(7, 12) : random.range(18, 35)));
       for (let i = 1; i <= floors; i++) {
-        batch.add(batch.metal, trim, x, bottom + height * i / (floors + 1), z,
-          width + 0.18, random.range(0.28, 0.8), depth + 0.18);
+        const y = bottom + height * i / (floors + 1);
+        band(batch.metal, trim, y, balconies ? 0.58 : 0.32, balconies ? 2.6 : 0.32);
+        if (balconies) band(batch.neon, accent, y - 0.34, 0.13, 2.42);
       }
 
       // Service ribs and signs follow the actual wall of each setback.
-      const yaw = side * Math.PI / 2;
-      const span = side % 2 ? depth : width;
-      const radius = (side % 2 ? width : depth) / 2;
+      const curved = geometry === batch.round || geometry === batch.hex;
+      const face = geometry === batch.hex ? (side | 1) : side;
+      const yaw = face * Math.PI / 2;
+      const span = face % 2 ? depth : width;
+      const radius = (face % 2 ? width : depth) * (geometry === batch.hex ? Math.sqrt(3) / 4 : 0.5);
+      if (taper) {
+        const slope = radius * taper;
+        const pitch = Math.atan2(-slope, height);
+        for (const sign of [-1, 1]) {
+          const px = x + sign * Math.sin(yaw) * (radius - slope / 2 + 0.06);
+          const pz = z + sign * Math.cos(yaw) * (radius - slope / 2 + 0.06);
+          batch.add(batch.neon, accent, px, mid, pz, 0.46, Math.hypot(height, slope), 0.18, yaw, batch.box, sign * pitch);
+        }
+        continue;
+      }
       const wallX = x + Math.sin(yaw) * (radius + 0.12);
       const wallZ = z + Math.cos(yaw) * (radius + 0.12);
-      for (const offset of [-span * 0.44, span * 0.44]) {
+      for (const offset of curved ? [0] : [-span * 0.44, span * 0.44]) {
         const ribX = wallX + Math.cos(yaw) * offset;
         const ribZ = wallZ - Math.sin(yaw) * offset;
         batch.add(batch.metal, trim, ribX, mid, ribZ, 0.85, height, 0.38, yaw);
@@ -647,7 +669,7 @@ export class CityGenerator {
         }
       }
       if (height > 12 && random() < (market ? 0.94 : 0.56)) {
-        const signWidth = span * random.range(0.46, 0.72);
+        const signWidth = span * (curved ? 0.4 : random.range(0.46, 0.72));
         const offset = random.range(-0.05, 0.05) * span;
         this.addNeonSign(wallX + Math.sin(yaw) * 0.23 + Math.cos(yaw) * offset,
           bottom + height * random.range(0.32, 0.72),
@@ -656,17 +678,11 @@ export class CityGenerator {
           random.pick(random() < 0.8 ? district.palette : GLOBAL_NEON_PALETTE));
       }
 
-      if (tier < tiers - 1) {
-        const insetX = width * random.range(0.06, 0.16);
-        const insetZ = depth * random.range(0.06, 0.16);
-        x += random.range(-insetX, insetX);
-        z += random.range(-insetZ, insetZ);
-        width -= 2 * insetX;
-        depth -= 2 * insetZ;
-      }
-      bottom = top;
     }
-    return { x, z, width, depth, height: base.height, accent, district, random };
+    const roof = sections.at(-1);
+    const scale = roof.geometry === batch.tapered ? 0.54 : roof.geometry === batch.box ? 1 : 0.8;
+    return { x: roof.x, z: roof.z, width: roof.width * scale, depth: roof.depth * scale,
+      height: roof.top, accent, district, random };
   }
 
   addRooftopProps({ x, z, width, depth, height, accent, district, random }) {
@@ -688,8 +704,20 @@ export class CityGenerator {
       const shape = tank ? batch.cylinder : batch.box;
       batch.add(batch.metal, steel, px, roof + h / 2, pz, size, h, size, yaw, shape);
       batch.add(batch.metal, 0x101826, px, roof + h + 0.08, pz, size * 0.74, 0.16, size * 0.74, yaw, shape);
+      if (!tank && size > 1.6) {
+        for (const offset of [-0.22, 0, 0.22]) {
+          batch.add(batch.metal, steel, px + offset * size * Math.cos(yaw), roof + h + 0.18,
+            pz - offset * size * Math.sin(yaw), 0.09, 0.08, size * 0.7, yaw);
+        }
+      }
     }
-    if (height > 46 && random() < (corporate ? 0.55 : 0.3)) {
+    if (width > 7 && depth > 7 && random() < 0.22) {
+      const diameter = Math.min(4.6, width * 0.34, depth * 0.34);
+      const facing = random.range(-Math.PI, Math.PI);
+      const pz = z - depth * 0.17;
+      batch.add(batch.metal, steel, x, roof + 0.8, pz, 0.46, 1.6, 0.46);
+      batch.add(batch.metal, 0x96abc4, x, roof + 1.8, pz, diameter, diameter, diameter, facing, batch.dish);
+    } else if (height > 46 && random() < (corporate ? 0.55 : 0.3)) {
       const mast = random.range(4, corporate ? 14 : 9);
       const px = x + width * random.range(-0.26, 0.26);
       const pz = z - depth * 0.19;
@@ -713,16 +741,18 @@ export class CityGenerator {
         const width = random.range(20, 42);
         const depth = random.range(20, 42);
         const tint = new THREE.Color(random.pick(district.palette)).multiplyScalar(0.42);
-        this.instances.add(facade, tint, x, height / 2, z, width, height, depth, yaw);
+        const shape = yaw < -0.14 ? this.instances.tapered : yaw > 0.14 ? this.instances.hex : this.instances.box;
+        this.instances.add(facade, tint, x, height / 2, z, width, height, depth, yaw, shape);
         if (height > 145) {
           const cap = random.range(12, 45);
-          this.instances.add(facade, tint, x, height + cap / 2, z, width * 0.62, cap, depth * 0.62, yaw);
+          const scale = shape === this.instances.tapered ? 0.38 : 0.62;
+          this.instances.add(facade, tint, x, height + cap / 2, z, width * scale, cap, depth * scale, yaw, shape);
         }
       }
     }
   }
 
-  addDistrict(district, center, colliders, flightPaths, stationCandidates, seed) {
+  addDistrict(district, center, flightPaths, stationCandidates, seed) {
     const layout = createSeededRandom(seed);
     const facade = createFacadeMaterial(createSeededRandom(seed + 1), district);
     const districtSize = this.config.districtSize;
@@ -750,18 +780,16 @@ export class CityGenerator {
         const posZ = center.y + z + layout.range(-step * 0.16, step * 0.16);
 
         // A separate stream per lot keeps visual edits independent of obstacles.
-        const roof = this.addTieredTower(district, facade, createSeededRandom(seed + 100 + lot),
-          { x: posX, z: posZ, width, depth, height });
-
-        colliders.push({
-          type: 'building',
-          min: new THREE.Vector3(posX - width / 2, 0, posZ - depth / 2),
-          max: new THREE.Vector3(posX + width / 2, height, posZ + depth / 2),
-        });
         stationCandidates.push({
           district: district.name,
+          profile: district, facade, random: createSeededRandom(seed + 100 + lot),
+          column: Math.round(x / step), row: Math.round(z / step),
+          base: { x: posX, z: posZ, width, depth, height },
+          plot: new THREE.Box3(
+            new THREE.Vector3(posX - width / 2, 0, posZ - depth / 2),
+            new THREE.Vector3(posX + width / 2, height, posZ + depth / 2),
+          ),
           height,
-          roof,
           position: new THREE.Vector3(posX, height + 2.5, posZ),
         });
       }

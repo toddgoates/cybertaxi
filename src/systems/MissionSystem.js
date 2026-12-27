@@ -10,7 +10,8 @@ const PICKUP_OFFSETS = [
 function createFareLabelSprite() {
   const texture = new THREE.CanvasTexture(document.createElement('canvas'));
   texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
+  // Give the atmosphere the label's own depth, excluding its transparent corners.
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, alphaTest: 0.05, depthWrite: true });
   const sprite = new THREE.Sprite(material);
   sprite.position.y = 11;
   sprite.scale.set(22, 6, 1);

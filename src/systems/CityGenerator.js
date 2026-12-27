@@ -68,6 +68,15 @@ function createSkyTexture() {
   return texture;
 }
 
+// The sky shells surround the whole city, including views where part of
+// a shell lies beyond the camera's far plane. Keep them at background depth.
+function projectSky(shader) {
+  shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
+    #include <project_vertex>
+    gl_Position.z = gl_Position.w;
+  `);
+}
+
 export class CityGenerator {
   constructor(scene, config) {
     this.scene = scene;
@@ -77,6 +86,8 @@ export class CityGenerator {
     this.neonTime = { value: 0 };
     this.signMaterial = createSignMaterial(this.neonTime);
     this.skySearchlights = [];
+    this.shaftDensity = { value: 1 };
+    this.shafts = [];
     this.streets = [];
     this.landingPads = [];
     this.rain = null;
@@ -136,6 +147,7 @@ export class CityGenerator {
       new THREE.SphereGeometry(this.config.worldSize * 0.58, 32, 20),
       new THREE.MeshBasicMaterial({ map: this.skyTexture, side: THREE.BackSide, fog: false, depthWrite: false }),
     );
+    sky.material.onBeforeCompile = projectSky;
     this.scene.add(sky);
 
     const horizonGlow = new THREE.Mesh(
@@ -151,6 +163,17 @@ export class CityGenerator {
       }),
     );
     horizonGlow.position.y = 110;
+    horizonGlow.material.onBeforeCompile = (shader) => {
+      projectSky(shader);
+      shader.vertexShader = `varying float horizonFade;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        horizonFade = uv.y;
+      `);
+      shader.fragmentShader = `varying float horizonFade;\n${shader.fragmentShader}`.replace('#include <opaque_fragment>', `
+        diffuseColor.a *= 1.0 - smoothstep(0.1, 1.0, abs(horizonFade * 2.0 - 1.0));
+        #include <opaque_fragment>
+      `);
+    };
     this.scene.add(horizonGlow);
 
     const aurora = new THREE.Mesh(
@@ -166,6 +189,7 @@ export class CityGenerator {
       }),
     );
     aurora.position.y = 70;
+    aurora.material.onBeforeCompile = projectSky;
     this.scene.add(aurora);
   }
 
@@ -246,9 +270,52 @@ export class CityGenerator {
     this.scene.add(rain);
   }
 
+  createShaft(geometry, color, strength) {
+    // The projected thickness of the cone falls off at grazing angles.
+    // Draw only its back wall, fading to air instead of a hard end cap.
+    const beam = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending,
+      uniforms: {
+        tint: { value: new THREE.Color(color).multiplyScalar(strength) },
+        density: this.shaftDensity, time: this.neonTime,
+      },
+      vertexShader: `
+        varying vec3 eye, surfaceNormal;
+        varying float travel;
+        void main() {
+          vec4 view = modelViewMatrix * vec4(position, 1.0);
+          eye = -view.xyz;
+          surfaceNormal = normalMatrix * normal;
+          travel = 1.0 - uv.y;
+          gl_Position = projectionMatrix * view;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 tint;
+        uniform float time, density;
+        varying vec3 eye, surfaceNormal;
+        varying float travel;
+        void main() {
+          float thickness = abs(dot(normalize(eye), normalize(surfaceNormal)));
+          float scatter = thickness * thickness * (1.0 - smoothstep(0.0, 1.0, travel));
+          scatter *= 0.94 + 0.06 * sin(travel * 32.0 - time * 1.6);
+          scatter *= smoothstep(2.0, 16.0, length(eye)) * (1.0 - smoothstep(190.0, 650.0, length(eye)));
+          gl_FragColor = vec4(tint, scatter * density);
+        }
+      `,
+    }));
+    beam.layers.set(1); // Exclude from the reflection captures.
+    this.shafts.push(beam);
+    return beam;
+  }
+
+  setShaftDensity(density) {
+    this.shaftDensity.value = density;
+    for (const shaft of this.shafts) shaft.visible = density > 0;
+  }
+
   addSkySearchlights(searchlightAnchors) {
-    const beamGeometry = new THREE.CylinderGeometry(3.8, 13.5, 180, 24, 1, true);
-    const capGeometry = new THREE.SphereGeometry(4.6, 18, 18);
+    const beamGeometry = new THREE.CylinderGeometry(1.9, 18, 210, 24, 1, true);
     const mastGeometry = new THREE.CylinderGeometry(2.8, 3.6, 16, 12);
     const baseGeometry = new THREE.CylinderGeometry(7.2, 8.8, 5.5, 16);
     const beamColors = [0x7be5ff, 0xff7ee6, 0xffef7a];
@@ -290,40 +357,14 @@ export class CityGenerator {
       lens.position.x = 5.2;
       head.add(lens);
 
-      const beam = new THREE.Mesh(
-        beamGeometry,
-        new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.12,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-          toneMapped: false,
-        }),
-      );
-      beam.position.x = 92;
+      const beam = this.createShaft(beamGeometry, color, 0.4);
+      beam.position.x = 112.6;
       beam.rotation.z = Math.PI / 2;
       head.add(beam);
 
-      const beamCap = new THREE.Mesh(
-        capGeometry,
-        new THREE.MeshBasicMaterial({
-          color,
-          transparent: true,
-          opacity: 0.16,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          toneMapped: false,
-        }),
-      );
-      beamCap.scale.set(1.3, 0.45, 1.3);
-      beamCap.position.x = 178;
-      head.add(beamCap);
-
       const target = new THREE.Object3D();
-      target.position.copy(anchor).add(new THREE.Vector3(0, 180, 0));
-      this.scene.add(target);
+      target.position.x = 218;
+      head.add(target);
 
       const light = new THREE.SpotLight(color, 200, 420, 0.16, 0.35, 1.2);
       light.position.set(5.2, 0, 0);
@@ -335,11 +376,6 @@ export class CityGenerator {
       this.skySearchlights.push({
         group,
         head,
-        target,
-        beam,
-        beamCap,
-        baseX: anchor.x,
-        baseZ: anchor.z,
         phase: index * 1.9,
         yawAmplitude: 0.8 + index * 0.08,
         pitchBase: 0.95,
@@ -537,17 +573,23 @@ export class CityGenerator {
   addLandingPads(stations) {
     // Fit the actual top tier, leaving the existing station beacon and trigger in place.
     const geometry = new THREE.PlaneGeometry();
+    const beaconGeometry = new THREE.CylinderGeometry(3.1, 8, 48, 16, 1, true);
     const material = new THREE.MeshStandardMaterial({
       ...finishMaps, color: 0x455473, metalness: 0.56, roughness: 0.41,
       normalScale: new THREE.Vector2(0.28, 0.28),
     });
-    for (const { roof } of stations) {
+    for (const { roof, position } of stations) {
       const pad = new THREE.Mesh(geometry, material);
       pad.rotation.x = -Math.PI / 2;
       pad.position.set(roof.x, roof.height + 0.04, roof.z);
       pad.scale.set(roof.width * 0.96, roof.depth * 0.96, 1);
       this.landingPads.push(pad);
       this.scene.add(pad);
+      const shaft = this.createShaft(beaconGeometry, 0xffcb60, 0.12);
+      shaft.rotation.z = Math.PI;
+      shaft.position.copy(position);
+      shaft.position.y += 31;
+      this.scene.add(shaft);
     }
   }
 
@@ -819,18 +861,11 @@ export class CityGenerator {
 
     if (this.skySearchlights.length === 0) return;
 
-    this.skySearchlights.forEach((searchlight, index) => {
+    this.skySearchlights.forEach((searchlight) => {
       const swing = Math.sin(time * searchlight.sweepSpeed + searchlight.phase);
       const nod = Math.sin(time * (searchlight.sweepSpeed * 1.35) + searchlight.phase * 0.8);
       searchlight.group.rotation.y = swing * searchlight.yawAmplitude;
       searchlight.head.rotation.z = searchlight.pitchBase + nod * searchlight.pitchAmplitude;
-      searchlight.beam.material.opacity = 0.1 + (nod * 0.5 + 0.5) * 0.05;
-      searchlight.beamCap.material.opacity = 0.13 + (swing * 0.5 + 0.5) * 0.07;
-      searchlight.target.position.set(
-        searchlight.baseX + Math.sin(time * searchlight.sweepSpeed + searchlight.phase) * (180 + index * 36),
-        290 + Math.cos(time * (searchlight.sweepSpeed * 1.2) + searchlight.phase) * 24,
-        searchlight.baseZ + Math.cos(time * searchlight.sweepSpeed + searchlight.phase) * (150 + index * 28),
-      );
     });
   }
 

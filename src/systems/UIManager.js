@@ -125,7 +125,19 @@ export class UIManager {
         <div class="hud__pause-card">
           <div class="hud__pause-title">Paused</div>
           ${reflectionControl}
-          <fieldset class="hud__bloom">
+          <fieldset class="hud__graphics" data-settings="atmosphere">
+            <legend>Atmosphere</legend>
+            <label>Density <input type="range" name="density" min="0" max="1.5" step="0.05"><output></output></label>
+            <label>Volumetrics
+              <select class="hud__button" name="quality">
+                <option value="off">Distance fog only</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <button class="hud__button" type="button">Reset atmosphere</button>
+          </fieldset>
+          <fieldset class="hud__graphics" data-settings="bloom">
             <legend>Neon bloom</legend>
             <label>Intensity <input type="range" name="intensity" min="0" max="0.8" step="0.01"><output></output></label>
             <label>Threshold <input type="range" name="threshold" min="0.75" max="2" step="0.01"><output></output></label>
@@ -190,30 +202,34 @@ export class UIManager {
     this.fields.musicToggle.addEventListener('click', handler);
   }
 
-  setBloomControls(defaults, handler) {
-    const panel = this.root.querySelector('.hud__bloom');
+  setGraphicsControls(group, defaults, handler) {
+    const panel = this.root.querySelector(`[data-settings="${group}"]`);
     const settings = { ...defaults };
-    const sliders = panel.querySelectorAll('input');
-    const update = (slider) => {
-      settings[slider.name] = slider.valueAsNumber;
-      slider.nextElementSibling.value = slider.valueAsNumber.toFixed(2);
+    const controls = panel.querySelectorAll('input, select');
+    const key = (control) => `cybertaxi.${group}.${control.name}`;
+    const update = (control) => {
+      if (control.type === 'range') {
+        settings[control.name] = control.valueAsNumber;
+        control.nextElementSibling.value = control.valueAsNumber.toFixed(2);
+      } else {
+        if (!control.value) control.value = defaults[control.name];
+        settings[control.name] = control.value;
+      }
     };
-    sliders.forEach((slider) => {
-      const key = `cybertaxi.bloom.${slider.name}`;
-      const saved = window.localStorage.getItem(key);
-      slider.value = saved ?? defaults[slider.name];
-      update(slider);
-      slider.addEventListener('input', () => {
-        update(slider);
+    controls.forEach((control) => {
+      control.value = window.localStorage.getItem(key(control)) ?? defaults[control.name];
+      update(control);
+      control.addEventListener('input', () => {
+        update(control);
         handler(settings);
       });
-      slider.addEventListener('change', () => window.localStorage.setItem(key, slider.value));
+      control.addEventListener('change', () => window.localStorage.setItem(key(control), control.value));
     });
     panel.querySelector('button').addEventListener('click', () => {
-      sliders.forEach((slider) => {
-        window.localStorage.removeItem(`cybertaxi.bloom.${slider.name}`);
-        slider.value = defaults[slider.name];
-        update(slider);
+      controls.forEach((control) => {
+        window.localStorage.removeItem(key(control));
+        control.value = defaults[control.name];
+        update(control);
       });
       handler(settings);
     });

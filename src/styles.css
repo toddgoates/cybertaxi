@@ -411,7 +411,7 @@ canvas {
   text-align: center;
 }
 
-.hud__bloom {
+.hud__graphics {
   border: 1px solid rgba(123, 229, 255, 0.24);
   border-radius: 12px;
   color: #b8dfff;
@@ -420,14 +420,14 @@ canvas {
   margin: 0 0 16px;
 }
 
-.hud__bloom legend {
+.hud__graphics legend {
   padding: 0 8px;
   color: #7be5ff;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
-.hud__bloom label {
+.hud__graphics label {
   display: grid;
   grid-template-columns: 76px minmax(80px, 160px) 36px;
   text-align: left;
@@ -436,7 +436,12 @@ canvas {
   margin: 10px 0;
 }
 
-.hud__bloom input {
+.hud__graphics select {
+  grid-column: 2 / -1;
+  color-scheme: dark;
+}
+
+.hud__graphics input {
   min-width: 0;
   accent-color: #58dcff;
 }

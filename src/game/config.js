@@ -2,6 +2,7 @@ export const GAME_CONFIG = {
   worldSize: 3600,
   citySeed: 7319,
   bloom: { intensity: 0.36, threshold: 1.05, radius: 0.22 },
+  atmosphere: { density: 1, quality: 'medium' },
   districtSize: 1120,
   districtSpacing: 520,
   hoverFloor: 8,

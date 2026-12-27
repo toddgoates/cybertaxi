@@ -9,6 +9,7 @@ import { PlayerController } from '../systems/PlayerController.js';
 import { CameraController } from '../systems/CameraController.js';
 import { CityGenerator } from '../systems/CityGenerator.js';
 import { PlanarReflections } from '../systems/PlanarReflections.js';
+import { AtmospherePass } from '../systems/AtmospherePass.js';
 import { neonColor } from '../systems/Neon.js';
 import { TrafficManager } from '../systems/TrafficManager.js';
 import { MissionSystem } from '../systems/MissionSystem.js';
@@ -202,7 +203,7 @@ export class GameApp {
 
     this.input = new InputManager();
     this.ui = new UIManager(this.mount);
-    this.ui.setBloomControls(GAME_CONFIG.bloom, ({ intensity, threshold, radius }) => {
+    this.ui.setGraphicsControls('bloom', GAME_CONFIG.bloom, ({ intensity, threshold, radius }) => {
       this.bloomIntensity = intensity;
       this.bloomPass.enabled = intensity > 0;
       this.bloomPass.strength = intensity;
@@ -287,6 +288,9 @@ export class GameApp {
     this.city = new CityGenerator(this.scene, GAME_CONFIG);
     this.worldData = this.city.build();
     this.captureCityReflections();
+    this.atmosphere = new AtmospherePass(this.camera, this.city, this.composer);
+    this.composer.insertPass(this.atmosphere, 1);
+    this.ui.setGraphicsControls('atmosphere', GAME_CONFIG.atmosphere, (settings) => this.atmosphere.configure(settings));
     this.extractionMarker = createExtractionMarker();
     this.scene.add(this.extractionMarker);
     this.navigatorOfflineRings = createNavigatorOfflineRings(this.worldData.blimpAnchors);
@@ -1285,6 +1289,7 @@ export class GameApp {
       this.missions.update(delta, this.player, this.traffic.getVehicles());
       this.cameraController.update(delta, this.player.velocity);
       this.updateLightningFlash(delta);
+      this.atmosphere.update(delta, this.lightningChallengeActive, this.lightningFlashTimer / this.lightningConfig.flashSeconds);
     }
 
     const nextMissionState = this.missions.getState();
@@ -1398,6 +1403,7 @@ export class GameApp {
     this.perfOverlay?.destroy();
     this.reflections.dispose();
     this.cityReflections.dispose();
+    this.atmosphere.dispose();
     this.bloomPass.dispose();
     this.outputPass.dispose();
     this.composer.dispose();

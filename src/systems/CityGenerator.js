@@ -76,6 +76,8 @@ export class CityGenerator {
     this.neonTime = { value: 0 };
     this.signMaterial = createSignMaterial(this.neonTime);
     this.skySearchlights = [];
+    this.streets = [];
+    this.landingPads = [];
     this.rain = null;
   }
 
@@ -99,6 +101,7 @@ export class CityGenerator {
     });
 
     const energyStationCandidates = this.selectEnergyStations(stationCandidates);
+    this.addLandingPads(energyStationCandidates);
     const energyStations = energyStationCandidates.map((station, index) => ({
       name: `Energy Station ${index + 1}`,
       position: station.position,
@@ -526,7 +529,25 @@ export class CityGenerator {
     }));
     road.rotation.x = -Math.PI / 2;
     road.position.set(center.x, 0.15, center.y);
+    this.streets.push(road);
     this.scene.add(road);
+  }
+
+  addLandingPads(stations) {
+    // Fit the actual top tier, leaving the existing station beacon and trigger in place.
+    const geometry = new THREE.PlaneGeometry();
+    const material = new THREE.MeshStandardMaterial({
+      ...finishMaps, color: 0x455473, metalness: 0.56, roughness: 0.41,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+    });
+    for (const { roof } of stations) {
+      const pad = new THREE.Mesh(geometry, material);
+      pad.rotation.x = -Math.PI / 2;
+      pad.position.set(roof.x, roof.height + 0.04, roof.z);
+      pad.scale.set(roof.width * 0.96, roof.depth * 0.96, 1);
+      this.landingPads.push(pad);
+      this.scene.add(pad);
+    }
   }
 
   addNeonSign(x, y, z, width, height, yaw, color) {

@@ -1,3 +1,12 @@
+const reflectionControl = `
+  <label class="hud__reflection-quality">Reflections
+    <select class="hud__button" data-field="reflectionQuality">
+      <option value="off">Environment only</option>
+      <option value="medium" selected>Medium</option>
+      <option value="high">High</option>
+    </select>
+  </label>`;
+
 export class UIManager {
   constructor(mount) {
     this.mount = mount;
@@ -24,7 +33,10 @@ export class UIManager {
           <img class="hud__title-image" src="/images/screenshot.png" alt="Cybertaxi screenshot" />
           <div class="hud__title-controls-label">Controls</div>
           <div class="hud__title-controls">W/S accelerate-brake | A/D steer | Q/E strafe | J rise | K descend | Space boost | L EMP | P Super Boost | Esc pause | M toggle music | [ / ] change track</div>
-          <button class="hud__button hud__button--start" type="button" data-field="startButton">Start game</button>
+          <div class="hud__start-options">
+            ${reflectionControl}
+            <button class="hud__button hud__button--start" type="button" data-field="startButton">Start game</button>
+          </div>
         </div>
       </div>
       <div class="hud__dialogue" data-field="dialogueCard">
@@ -112,6 +124,7 @@ export class UIManager {
       <div class="hud__pause" data-field="pauseOverlay">
         <div class="hud__pause-card">
           <div class="hud__pause-title">Paused</div>
+          ${reflectionControl}
           <div class="hud__pause-subtitle">Press Esc to resume</div>
         </div>
       </div>
@@ -168,6 +181,23 @@ export class UIManager {
 
   setMusicToggleHandler(handler) {
     this.fields.musicToggle.addEventListener('click', handler);
+  }
+
+  setReflectionQualityHandler(handler) {
+    const key = 'cybertaxi.reflectionQuality';
+    const controls = this.root.querySelectorAll('[data-field="reflectionQuality"]');
+    const apply = (quality) => {
+      controls.forEach((control) => { control.value = quality; });
+      handler(quality);
+    };
+    const saved = window.localStorage.getItem(key);
+    apply(['off', 'medium', 'high'].includes(saved) ? saved : 'medium');
+    controls.forEach((control) => {
+      control.addEventListener('change', () => {
+        apply(control.value);
+        window.localStorage.setItem(key, control.value);
+      });
+    });
   }
 
   setStartHandler(handler) {

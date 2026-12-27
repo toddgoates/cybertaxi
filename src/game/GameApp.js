@@ -7,6 +7,7 @@ import { InputManager } from '../systems/InputManager.js';
 import { PlayerController } from '../systems/PlayerController.js';
 import { CameraController } from '../systems/CameraController.js';
 import { CityGenerator } from '../systems/CityGenerator.js';
+import { PlanarReflections } from '../systems/PlanarReflections.js';
 import { TrafficManager } from '../systems/TrafficManager.js';
 import { MissionSystem } from '../systems/MissionSystem.js';
 import { CollisionSystem } from '../systems/CollisionSystem.js';
@@ -298,6 +299,8 @@ export class GameApp {
     this.emp = new EmpSystem(this.scene, this.input, this.worldData, GAME_CONFIG, this.ui);
     this.superBoost = new SuperBoostSystem(this.scene, this.input, this.worldData, GAME_CONFIG, this.ui, this.player);
     this.cameraController = new CameraController(this.camera, this.player.mesh, GAME_CONFIG);
+    this.reflections = new PlanarReflections(this.scene, this.camera, this.city);
+    this.ui.setReflectionQualityHandler((quality) => this.reflections.setQuality(quality));
     this.paused = false;
     this.started = false;
 
@@ -1334,6 +1337,7 @@ export class GameApp {
       });
     }
 
+    if (!this.paused) this.reflections.update(this.renderer, performance.now());
     this.composer.render();
   };
 
@@ -1380,6 +1384,7 @@ export class GameApp {
     this.navigatorOfflineStaticAudio.pause();
     this.navigatorOfflineStaticAudio.src = '';
     this.perfOverlay?.destroy();
+    this.reflections.dispose();
     this.cityReflections.dispose();
     this.composer.dispose();
     this.renderer.dispose();

@@ -164,6 +164,7 @@ canvas {
   place-items: center;
   padding: 24px;
   pointer-events: auto;
+  overflow-y: auto;
   z-index: 3;
 }
 
@@ -239,10 +240,31 @@ canvas {
   line-height: 1.6;
 }
 
+.hud__start-options,
+.hud__reflection-quality {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hud__reflection-quality {
+  pointer-events: auto;
+  color: #b8dfff;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color-scheme: dark;
+}
+
+.hud__pause-card .hud__reflection-quality {
+  margin: 16px 0;
+}
+
 .hud__button--start {
   justify-self: center;
   min-width: 180px;
-  margin-top: 10px;
   padding: 14px 22px;
   font-size: 13px;
   font-weight: 700;

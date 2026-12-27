@@ -160,6 +160,17 @@ export class UIManager {
             <label>Radius <input type="range" name="radius" min="0" max="1" step="0.01"><output></output></label>
             <button class="hud__button" type="button">Reset bloom</button>
           </details>
+          <details class="hud__graphics" name="graphics" data-settings="flight">
+            <summary>Flight feedback</summary>
+            <label>Camera shake <input type="range" name="shake" min="0" max="1" step="0.05"><output></output></label>
+            <label>Dynamic FOV
+              <select class="hud__button" name="dynamicFov"><option value="on">On</option><option value="off">Off</option></select>
+            </label>
+            <label>Intensive effects
+              <select class="hud__button" name="intensive"><option value="on">On</option><option value="off">Off</option></select>
+            </label>
+            <button class="hud__button" type="button">Reset flight feedback</button>
+          </details>
           <details class="hud__graphics" name="graphics" data-settings="ambientTraffic">
             <summary>Ambient traffic</summary>
             <label>Density

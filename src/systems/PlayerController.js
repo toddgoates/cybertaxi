@@ -28,6 +28,7 @@ export class PlayerController {
     this.boostCharge = this.config.boostDuration;
     this.boostCooldownTimer = 0;
     this.superBoostTimer = 0;
+    this.flight = { acceleration: 0, thrust: 0, boost: 0, superBoost: 0, heat: 0, braking: 0, load: 0 };
   }
 
   createTaxiMesh() {
@@ -36,7 +37,9 @@ export class PlayerController {
     root.add(visual);
     this.visualMesh = visual;
 
-    this.thrusterCore = buildTaxiBody(visual);
+    const { core, tail } = buildTaxiBody(visual);
+    this.thrusterCore = core;
+    this.tailLights = tail;
     const glowMaterial = new THREE.MeshBasicMaterial({
       color: 0x46d7ff,
       transparent: true,
@@ -128,6 +131,7 @@ export class PlayerController {
     this.updateBoostState(delta, driveState.canBoost);
 
     const forwardInput = (this.input.isDown('forward') ? 1 : 0) - (this.input.isDown('brake') ? 1 : 0);
+    const previousSpeed = this.forwardSpeed;
     const turnInput = this.input.getAxis('left', 'right');
     const verticalInput = this.input.getAxis('descend', 'ascend');
     const strafeInput = this.input.getAxis('strafeLeft', 'strafeRight');
@@ -178,14 +182,31 @@ export class PlayerController {
 
     this.hoverTime += delta;
     this.mesh.position.y += Math.sin(this.hoverTime * 7) * 0.024;
-    this.visualMesh.rotation.z = THREE.MathUtils.damp(
-      this.visualMesh.rotation.z,
-      -turnInput * 0.14 - this.strafeVelocity * 0.006,
-      7,
-      delta,
-    );
-    this.visualMesh.rotation.x = THREE.MathUtils.damp(this.visualMesh.rotation.x, -this.forwardSpeed * 0.0015 + Math.abs(this.strafeVelocity) * 0.002, 6, delta);
+    this.updateVisuals(delta, driveState, previousSpeed, forwardInput, turnInput, strafeInput);
+  }
+
+  updateVisuals(delta, driveState, previousSpeed, forwardInput, turnInput, strafeInput) {
+    const f = this.flight;
+    const { clamp, smoothstep } = THREE.MathUtils;
+    const acceleration = (this.forwardSpeed - previousSpeed) / Math.max(delta, 0.001);
+    const cruise = clamp(this.forwardSpeed / this.config.maxForwardSpeed, 0, 1);
+    const braking = forwardInput < 0 ? smoothstep(previousSpeed, 0, 12) : 0;
+    const thrust = forwardInput > 0 ? (0.42 + 0.28 * cruise) * driveState.movementScale : cruise * 0.15;
+    f.acceleration = damp(f.acceleration, clamp(acceleration / this.config.acceleration, -1, 1), 10, delta);
+    f.braking = damp(f.braking, braking, 14, delta);
+    f.thrust = damp(f.thrust, thrust, 10, delta);
+    f.boost = damp(f.boost, Number(this.isBoosting || this.isSuperBoosting), 12, delta);
+    f.superBoost = damp(f.superBoost, Number(this.isSuperBoosting), 12, delta);
+    f.heat = damp(f.heat, Number(this.isSuperBoostReady()), 9, delta);
+    f.load = damp(f.load, driveState.load ?? 0, 6, delta);
+
+    // Only rotate the shell around the collision center. The root remains yaw-only.
+    const bank = -turnInput * (0.09 + cruise * 0.08) - strafeInput * 0.055 - this.strafeVelocity * 0.004;
+    const pitch = this.verticalVelocity * 0.0012 - cruise * 0.04 - f.acceleration * 0.066 + f.braking * 0.05;
+    this.visualMesh.rotation.z = damp(this.visualMesh.rotation.z, clamp(bank, -0.24, 0.24), 8, delta);
+    this.visualMesh.rotation.x = damp(this.visualMesh.rotation.x, clamp(pitch, -0.13, 0.13), 10, delta);
     this.visualMesh.position.y = Math.sin(this.hoverTime * 5.8) * 0.06;
+    this.tailLights.emissiveIntensity = 1 + f.braking * 2.4;
 
     this.hoverFlames.forEach((flame, index) => {
       const flicker = 0.82 + Math.sin(this.hoverTime * 14 + index * 0.9) * 0.14;
@@ -200,35 +221,32 @@ export class PlayerController {
       glow.scale.y = 0.7 + pulse * 0.12;
     });
 
-    const superBoostVisual = this.isSuperBoostReady();
-    this.thrusterCore.emissive.copy(superBoostVisual ? superCore : idleCore);
-    this.thrusterCore.emissiveIntensity = 0.82 + this.getSpeedRatio() * 0.35 + (activeBoost ? 0.6 : 0);
+    const power = f.thrust + Math.max(0, f.acceleration) * 0.24 + f.load * 0.18;
+    const color = this.thrusterCore.emissive.copy(idleCore).lerp(superCore, f.heat);
+    this.thrusterCore.emissiveIntensity = 0.72 + power * 0.52 + f.boost * 0.55 + f.superBoost * 0.25;
     this.boostFlames.forEach((flame, index) => {
-      const boostPulse = activeBoost ? 1 + Math.sin(this.hoverTime * 24 + index * 0.7) * 0.18 : 0.45;
-      const targetScale = activeBoost ? (superBoostVisual ? 1.35 : 1.15) : 0.001;
-      flame.scale.x = THREE.MathUtils.damp(flame.scale.x, targetScale * boostPulse, 10, delta);
-      flame.scale.y = THREE.MathUtils.damp(flame.scale.y, targetScale * (1.3 + index * 0.08), 10, delta);
-      flame.scale.z = THREE.MathUtils.damp(flame.scale.z, targetScale * boostPulse, 10, delta);
-      flame.material.opacity = THREE.MathUtils.damp(flame.material.opacity, activeBoost ? 0.92 : 0, 12, delta);
-      flame.material.color.setHex(superBoostVisual ? 0x6c310e : 0x16476c);
-      flame.material.emissive.setHex(superBoostVisual ? 0xff810d : 0x09c6ff);
-      flame.material.emissiveIntensity = (superBoostVisual ? 3.65 : 2.85) * (0.7 + 0.3 * boostPulse);
+      const pulse = 1 + Math.sin(this.hoverTime * 27 + index * 2) * 0.055;
+      const width = 0.56 + power * 0.31 + f.boost * 0.26;
+      const length = 0.13 + power * 0.7 + f.boost * 1.02 + f.superBoost * 0.66;
+      flame.scale.set(width, length * pulse, width);
+      flame.material.opacity = Math.min(0.93, 0.22 + power * 0.48 + f.boost * 0.32);
+      flame.material.emissive.copy(color);
+      flame.material.emissiveIntensity = (0.64 + power * 0.32 + f.boost * 0.32 + f.superBoost * 0.24) * pulse;
     });
 
     this.boostGlow.forEach((glow, index) => {
-      const pulse = activeBoost ? (superBoostVisual ? 0.52 : 0.4) + Math.sin(this.hoverTime * 20 + index) * 0.08 : 0.08;
-      glow.material.opacity = THREE.MathUtils.damp(glow.material.opacity, pulse, 10, delta);
-      glow.scale.z = THREE.MathUtils.damp(glow.scale.z, activeBoost ? (superBoostVisual ? 3.3 : 2.8) : 1.6, 8, delta);
-      glow.material.color.setHex(superBoostVisual ? 0xff9e3d : 0x46d7ff);
+      glow.material.opacity = 0.08 + power * 0.14 + f.boost * 0.2 + Math.sin(this.hoverTime * 20 + index) * 0.025;
+      glow.scale.z = 1.3 + power * 0.65 + f.boost + f.superBoost * 0.5;
+      glow.material.color.copy(color).multiplyScalar(0.48);
     });
 
     this.underglow.material.opacity = THREE.MathUtils.damp(
       this.underglow.material.opacity,
-      0.22 + this.getSpeedRatio() * 0.3 + (activeBoost ? 0.12 : 0),
+      0.22 + this.getSpeedRatio() * 0.3 + f.boost * 0.12,
       6,
       delta,
     );
-    this.underglow.material.color.setHex(superBoostVisual ? 0xff9e3d : 0x46d7ff);
+    this.underglow.material.color.copy(color).multiplyScalar(0.38);
   }
 
   updateSuperBoostState(delta) {

@@ -182,5 +182,5 @@ export function buildTaxiBody(visual) {
   for (const [material, parts] of batches) {
     visual.add(new THREE.Mesh(mergeGeometries(parts), material));
   }
-  return core;
+  return { core, tail };
 }

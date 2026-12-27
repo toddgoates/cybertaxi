@@ -8,6 +8,7 @@ export class EnergySystem {
     this.config = config.energy;
     this.stations = worldData.energyStations;
     this.currentEnergy = this.config.maxEnergy;
+    this.driveLoad = 0;
     this.wasDepleted = false;
     this.activeStation = null;
     this.refuelProgress = 0;
@@ -57,6 +58,9 @@ export class EnergySystem {
     const speedRatio = player.getSpeedRatio();
     const drain = this.config.baseDrainPerSecond + speedRatio * this.config.motionDrainPerSecond + (player.isBoosting ? this.config.boostDrainPerSecond : 0);
     this.currentEnergy = Math.max(0, this.currentEnergy - drain * delta);
+    this.driveLoad = this.currentEnergy > 0
+      ? drain / (this.config.baseDrainPerSecond + this.config.motionDrainPerSecond + this.config.boostDrainPerSecond)
+      : 0;
 
     const nearbyStation = this.stations.find((station) => player.mesh.position.distanceTo(station.position) < this.config.stationRadius);
     if (nearbyStation && this.currentEnergy < this.config.maxEnergy) {
@@ -119,6 +123,7 @@ export class EnergySystem {
   getDriveState() {
     return {
       canBoost: this.currentEnergy > 0,
+      load: this.driveLoad,
       movementScale: this.currentEnergy > 0 ? 1 : this.config.depletedMovementScale,
     };
   }

@@ -7,6 +7,7 @@ import { GAME_CONFIG } from './config.js';
 import { InputManager } from '../systems/InputManager.js';
 import { PlayerController } from '../systems/PlayerController.js';
 import { CameraController } from '../systems/CameraController.js';
+import { FlightEffects } from '../systems/FlightEffects.js';
 import { CityGenerator } from '../systems/CityGenerator.js';
 import { PlanarReflections } from '../systems/PlanarReflections.js';
 import { AtmospherePass } from '../systems/AtmospherePass.js';
@@ -315,7 +316,13 @@ export class GameApp {
     this.rivals = new RivalTaxiManager(this.scene, GAME_CONFIG, this.worldData, this.ui);
     this.emp = new EmpSystem(this.scene, this.input, this.worldData, GAME_CONFIG, this.ui);
     this.superBoost = new SuperBoostSystem(this.scene, this.input, this.worldData, GAME_CONFIG, this.ui, this.player);
-    this.cameraController = new CameraController(this.camera, this.player.mesh, GAME_CONFIG);
+    this.cameraController = new CameraController(this.camera, this.player, GAME_CONFIG);
+    this.flightEffects = new FlightEffects(this.scene);
+    this.ui.setGraphicsControls('flight', GAME_CONFIG.flight, settings => {
+      this.cameraController.settings = settings;
+      this.intensiveFlight = settings.intensive === 'on';
+      if (!this.intensiveFlight) this.flightEffects.clear();
+    });
     this.reflections = new PlanarReflections(this.scene, this.camera, this.city);
     this.ui.setReflectionQualityHandler((quality) => this.reflections.setQuality(quality));
     this.paused = false;
@@ -1031,6 +1038,7 @@ export class GameApp {
     this.playPooledAudio(this.thunderSounds, 'thunderAudioIndex');
     this.effects.emitVehicleSparks(this.player.mesh.position);
     this.ui.flashLightning();
+    this.cameraController.kick(0.85);
     this.missions.cancelRideForDanger(
       this.player.mesh.position,
       this.lightningConfig.passengerPenalty,
@@ -1230,7 +1238,7 @@ export class GameApp {
           this.startPostIntroDialogue();
         }
       }
-      this.city.update(delta, this.player.mesh.position);
+      this.city.update(delta, this.player.mesh.position, this.player.velocity);
       this.player.update(delta, this.energy.getDriveState());
       this.enforceCityLimits();
       this.updateDistrictEnvironment(this.player.mesh.position);
@@ -1251,8 +1259,10 @@ export class GameApp {
       const missionState = this.missions.getState();
       this.updateLightning(delta, missionState);
       this.rivals.update(delta, this.player, missionState, this.latestEnergyState);
-      this.emp.update(delta, this.player, this.rivals);
-      this.superBoost.update(delta, this.player);
+      const blast = this.emp.update(delta, this.player, this.rivals);
+      if (blast?.used) this.cameraController.kick(0.95);
+      const superBoost = this.superBoost.update(delta, this.player);
+      if (superBoost?.used) this.cameraController.kick(0.8);
       const empSpawn = this.emp.consumeSpawnEvent();
       const superBoostSpawn = this.superBoost.consumeSpawnEvent();
       const rivalSpawnAnnouncement = this.rivals.consumeSpawnAnnouncement();
@@ -1284,6 +1294,7 @@ export class GameApp {
       const trafficColliders = this.traffic.getCollidableVehicles();
       const rivalColliders = this.rivals.getCollidableVehicles();
       const collisionEvents = this.collisions.resolvePlayerCollisions(this.player, [...trafficColliders, ...rivalColliders], delta);
+      if (collisionEvents.length) this.cameraController.kick(0.75);
       collisionEvents.forEach((event) => {
         this.missions.applyCollisionPenalty(event.penalty, event.source);
         this.effects.onCollision(event.position, event.normal);
@@ -1300,7 +1311,8 @@ export class GameApp {
       }
 
       this.missions.update(delta, this.player);
-      this.cameraController.update(delta, this.player.velocity);
+      this.cameraController.update(delta);
+      if (this.intensiveFlight) this.flightEffects.update(delta, this.player, this.camera, this.emp.effect);
       this.updateLightningFlash(delta);
       this.atmosphere.update(delta, this.lightningChallengeActive, this.lightningFlashTimer / this.lightningConfig.flashSeconds);
     }
@@ -1387,6 +1399,7 @@ export class GameApp {
     this.input.destroy();
     this.ui.destroy();
     this.effects.destroy();
+    this.flightEffects.destroy();
     this.music.destroy();
     this.introDialogue.destroy();
     this.postIntroDialogue.destroy();

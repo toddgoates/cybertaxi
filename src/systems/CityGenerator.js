@@ -916,11 +916,11 @@ export class CityGenerator {
     return closest;
   }
 
-  update(delta, playerPosition = null) {
+  update(delta, playerPosition = null, velocity = null) {
     this.neonTime.value += delta;
     const time = this.neonTime.value;
     if (playerPosition) this.instances.updateVisibility(playerPosition);
-    this.updateRain(delta, playerPosition);
+    this.updateRain(delta, playerPosition, velocity);
 
     if (this.skySearchlights.length === 0) return;
 
@@ -932,20 +932,28 @@ export class CityGenerator {
     });
   }
 
-  updateRain(delta, playerPosition) {
+  updateRain(delta, playerPosition, velocity) {
     if (!this.rain) return;
 
     const { positions, anchors, speeds, lengths, span, minY, maxY, wind, mesh } = this.rain;
-    mesh.position.x = playerPosition?.x ?? 0;
-    mesh.position.z = playerPosition?.z ?? 0;
+    // Recenter the volume without carrying the drops along with the taxi.
+    const dx = (playerPosition?.x ?? 0) - mesh.position.x;
+    const dz = (playerPosition?.z ?? 0) - mesh.position.z;
+    mesh.position.x += dx;
+    mesh.position.z += dz;
+    const driftX = wind.x * delta - dx % (2 * span);
+    const driftZ = wind.z * delta - dz % (2 * span);
+    const vx = (velocity?.x ?? 0) - wind.x;
+    const vy = velocity?.y ?? 0;
+    const vz = (velocity?.z ?? 0) - wind.z;
 
     for (let i = 0; i < speeds.length; i += 1) {
       const anchorIndex = i * 3;
       const index = i * 6;
 
-      anchors[anchorIndex] += wind.x * delta;
+      anchors[anchorIndex] += driftX;
       anchors[anchorIndex + 1] -= speeds[i] * delta;
-      anchors[anchorIndex + 2] += wind.z * delta;
+      anchors[anchorIndex + 2] += driftZ;
 
       if (anchors[anchorIndex + 1] < minY) {
         anchors[anchorIndex] = randRange(-span, span);
@@ -961,9 +969,10 @@ export class CityGenerator {
       positions[index] = anchors[anchorIndex];
       positions[index + 1] = anchors[anchorIndex + 1];
       positions[index + 2] = anchors[anchorIndex + 2];
-      positions[index + 3] = anchors[anchorIndex] + wind.x * 0.035;
-      positions[index + 4] = anchors[anchorIndex + 1] + lengths[i];
-      positions[index + 5] = anchors[anchorIndex + 2] + wind.z * 0.035;
+      const exposure = lengths[i] / speeds[i] * 0.65;
+      positions[index + 3] = anchors[anchorIndex] + vx * exposure;
+      positions[index + 4] = anchors[anchorIndex + 1] + lengths[i] + vy * exposure;
+      positions[index + 5] = anchors[anchorIndex + 2] + vz * exposure;
     }
 
     mesh.geometry.attributes.position.needsUpdate = true;

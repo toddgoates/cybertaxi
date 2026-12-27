@@ -7,6 +7,7 @@ export const GAME_CONFIG = {
   citySeed: 7319,
   bloom: { intensity: 0.36, threshold: 1.05, radius: 0.22 },
   atmosphere: { density: 1, quality: 'medium' },
+  flight: { shake: 0.7, dynamicFov: 'on', intensive: 'on' },
   grading: {
     mode: 'cinematic',
     exposure: 0.05, // EV relative to the renderer's base exposure

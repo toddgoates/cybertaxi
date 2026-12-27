@@ -57,14 +57,14 @@ function createEmpBlastEffect() {
     depthWrite: false,
     toneMapped: false,
   });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(8, 0.7, 12, 48), ringMaterial);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(8, 0.095, 8, 64), ringMaterial);
   ring.rotation.x = Math.PI / 2;
   group.add(ring);
 
   const shockwave = new THREE.Mesh(
-    new THREE.RingGeometry(6, 8, 48),
+    new THREE.RingGeometry(7.78, 8, 64),
     new THREE.MeshBasicMaterial({
-      color: 0xb5ffc4,
+      color: new THREE.Color(0xb5ffc4).multiplyScalar(1.85),
       transparent: true,
       opacity: 0,
       side: THREE.DoubleSide,
@@ -80,21 +80,19 @@ function createEmpBlastEffect() {
   const particlesGeometry = new THREE.BufferGeometry();
   const count = 48;
   const positions = new Float32Array(count * 3);
-  const random = new Float32Array(count);
   for (let i = 0; i < count; i += 1) {
     const angle = (i / count) * Math.PI * 2;
-    positions[i * 3] = Math.cos(angle) * 10;
-    positions[i * 3 + 1] = (i % 4) * 0.35;
-    positions[i * 3 + 2] = Math.sin(angle) * 10;
-    random[i] = 0.7 + Math.random() * 0.9;
+    const radius = 5 + 3 * Math.sin(i * 13) ** 2;
+    positions[i * 3] = Math.cos(angle) * radius;
+    positions[i * 3 + 1] = Math.sin(i * 19) * 1.6;
+    positions[i * 3 + 2] = Math.sin(angle) * radius;
   }
   particlesGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  particlesGeometry.setAttribute('empRandom', new THREE.BufferAttribute(random, 1));
   const particles = new THREE.Points(
     particlesGeometry,
     new THREE.PointsMaterial({
       color: 0x7dffa3,
-      size: 2.2,
+      size: 0.45,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -156,7 +154,7 @@ export class EmpSystem {
   update(delta, player, rivals) {
     this.updateSpawn(delta, player);
     this.updatePickup(delta, player);
-    this.updateEffect(delta, player);
+    this.updateEffect(delta);
 
     if (this.input.consumePress('emp')) {
       return this.activate(player, rivals);
@@ -213,6 +211,7 @@ export class EmpSystem {
     this.effect.visible = true;
     this.effect.userData.timer = 0.65;
     this.effect.position.copy(player.mesh.position);
+    this.updateEffect(0);
     this.ui.pushFeed(eliminated > 0 ? `EMP burst disabled ${eliminated} rival taxis` : 'EMP burst discharged with no lock', eliminated > 0 ? 'good' : 'info');
     return { used: true, eliminated };
   }
@@ -231,19 +230,20 @@ export class EmpSystem {
     audio.play().catch(() => {});
   }
 
-  updateEffect(delta, player) {
+  updateEffect(delta) {
     if (!this.effect.visible) return;
 
     const effectState = this.effect.userData;
     effectState.timer = Math.max(0, effectState.timer - delta);
     const progress = 1 - effectState.timer / 0.65;
-    this.effect.position.copy(player.mesh.position);
+    effectState.progress = progress;
 
     effectState.ring.scale.setScalar(1 + progress * 6.4);
-    effectState.ring.material.opacity = (1 - progress) * 0.9;
+    effectState.ring.material.opacity = (1 - progress) * 0.55;
     effectState.shockwave.scale.setScalar(1 + progress * 18);
-    effectState.shockwave.material.opacity = (1 - progress) * 0.8;
+    effectState.shockwave.material.opacity = (1 - progress) * 0.4;
     effectState.particles.material.opacity = (1 - progress) * 0.9;
+    effectState.particles.scale.setScalar(1 + progress * 4);
     effectState.particles.rotation.y += delta * 1.3;
 
     if (effectState.timer === 0) {
